@@ -1,0 +1,44 @@
+# Decisions
+
+## 2026-12-23: GPUI
+
+Requested by the user, together with Rust. We use the `runtime_shaders` feature of
+`gpui_platform`, because compiling shaders at build time needs the Metal toolchain, which is a
+separate download even with Xcode installed.
+
+## 2026-12-23: Separate core crate
+
+`freegui-core` holds all logic, including the zoom and selection state, and does not depend on
+GPUI. Its tests build and run in seconds.
+
+## 2026-12-23: `getattrlistbulk` for scanning
+
+It returns names and sizes of many files per system call, where the standard library needs a call
+per file. See [benchmarks.md](benchmarks.md) for the difference. The standard library backend
+remains for other platforms and to test against.
+
+## 2026-12-23: Flat tree with 32 bit ids
+
+One allocation per file would dominate the memory use and time of large scans. Nodes are in one
+vector instead, parents before children, so that totals take a single backwards pass.
+
+## 2026-12-23: Progress by dividing shares
+
+The number of folders is unknown until the scan is over. Each folder passes equal shares of its
+part of the progress bar on to its subfolders. The bar is not proportional to time, but never moves
+backwards and always ends at 100%, unlike an estimate from the used space of the volume, which
+also does not work for folders.
+
+## 2026-12-23: Trash through NSFileManager
+
+The `trash` crate asks Finder through AppleScript by default, which is slower and needs the user to
+allow controlling Finder. The downside is that Finder may not offer "Put Back" for such items.
+
+## 2026-12-23: Own implementation of recursive deletion
+
+`std::fs::remove_dir_all` neither reports progress nor can be cancelled.
+
+## 2026-12-23: UI test without the test harness
+
+AppKit only works on the main thread, but the default harness runs tests on others. `tests/ui.rs`
+therefore has its own `main`. It renders off-screen and needs no screen recording permission.

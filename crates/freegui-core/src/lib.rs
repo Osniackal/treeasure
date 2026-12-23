@@ -1,5 +1,6 @@
 //! Everything freegui does that is not drawing: scanning, measuring, laying out and deleting.
 
+pub mod browse;
 pub mod cleanup;
 pub mod delete;
 pub mod format;

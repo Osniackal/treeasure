@@ -11,3 +11,4 @@
 - Read `docs/decisions.md` before replacing an approach, and `docs/overview.md` before changing what
   sizes mean.
 - When you make a non-obvious decision or hit a trap, record it in `docs/` in the same change.
+- At the end of every task, run `scripts/bundle-macos.sh` so that `target/freegui.app` is up to date.

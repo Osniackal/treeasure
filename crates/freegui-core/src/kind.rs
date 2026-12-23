@@ -73,6 +73,7 @@ kinds! {
         Font "Fonts",
     }
     Data "Data" {
+        GameData "Game data",
         Structured "Structured data",
         Database "Databases",
         Model "Machine learning",
@@ -137,6 +138,7 @@ impl Kind {
     /// Classifies a file. Programs usually have no extension on macOS, and are recognised by being
     /// executable.
     pub fn of_file(name: &str, executable: bool) -> Kind {
+        let name = without_shard(name);
         match extension(name) {
             // Extensions are short; anything longer is part of the name. This also bounds the
             // buffer.
@@ -147,6 +149,7 @@ impl Kind {
                 lower.make_ascii_lowercase();
                 Self::from_lowercase_extension(lower)
             }
+            _ if name.starts_with("dyld_") => Kind::Library,
             _ if is_hash(name) => Kind::HashNamed,
             _ if executable => Kind::Executable,
             _ => Kind::NoExtension,
@@ -184,15 +187,22 @@ impl Kind {
                 Kind::Font
             }
 
+            b"vpk" | b"bsp" | b"ucas" | b"utoc" | b"uasset" | b"uexp" | b"ubulk" | b"umap"
+            | b"unity3d" | b"assetbundle" | b"wad" | b"bsa" | b"ba2" | b"pck" | b"sav" => {
+                Kind::GameData
+            }
             b"json" | b"jsonl" | b"ndjson" | b"json5" | b"xml" | b"yaml" | b"yml" | b"toml"
             | b"plist" | b"ini" | b"conf" | b"cfg" | b"lock" | b"proto" | b"pbxproj"
-            | b"parquet" | b"arrow" | b"avro" | b"properties" => Kind::Structured,
+            | b"parquet" | b"arrow" | b"avro" | b"properties" | b"pb" => Kind::Structured,
             b"db" | b"sqlite" | b"sqlite3" | b"db-wal" | b"db-shm" | b"sqlite-wal"
             | b"sqlite-shm" | b"realm" | b"ldb" | b"sst" | b"wal" | b"mdb" | b"accdb" | b"wt"
-            | b"storedata" | b"frm" | b"ibd" | b"rdb" => Kind::Database,
+            | b"storedata" | b"frm" | b"ibd" | b"rdb" | b"storagedata" | b"storage_i"
+            | b"values" | b"indexarrays" => Kind::Database,
             b"safetensors" | b"gguf" | b"ggml" | b"pt" | b"pth" | b"onnx" | b"ckpt" | b"tflite"
             | b"mlmodel" | b"weights" | b"nnet" | b"npy" | b"npz" | b"h5" | b"pkl"
-            | b"traineddata" | b"bnnsir" | b"hwx" | b"mil" | b"lstm" | b"keras" => Kind::Model,
+            | b"traineddata" | b"bnnsir" | b"hwx" | b"mil" | b"lstm" | b"keras" | b"tfrecord" => {
+                Kind::Model
+            }
             b"pack" | b"idx" | b"rev" | b"bundle" => Kind::GitData,
             b"log" | b"tracev3" | b"crash" | b"ips" | b"asl" | b"diag" | b"trace" | b"out" => {
                 Kind::Log
@@ -205,27 +215,25 @@ impl Kind {
             b"jpg" | b"jpeg" | b"heic" | b"heif" | b"webp" | b"avif" | b"jxl" | b"jp2" => {
                 Kind::Photo
             }
-            b"png" | b"gif" | b"tif" | b"tiff" | b"bmp" | b"tga" | b"ppm" | b"apng" => {
-                Kind::Graphic
-            }
+            b"png" | b"gif" | b"tif" | b"tiff" | b"bmp" | b"tga" | b"ppm" | b"apng"
+            | b"cpbitmap" => Kind::Graphic,
             b"cr2" | b"cr3" | b"nef" | b"arw" | b"dng" | b"raf" | b"orf" | b"rw2" | b"pef" => {
                 Kind::CameraRaw
             }
             b"svg" | b"cdr" | b"eps" | b"ai" | b"svgz" => Kind::Vector,
             b"psd" | b"psb" | b"xcf" | b"sketch" | b"fig" | b"indd" | b"afphoto" | b"afdesign"
             | b"procreate" | b"kra" | b"xd" => Kind::Design,
-            b"icns" | b"ico" | b"car" | b"cur" => Kind::Icon,
+            b"icns" | b"ico" | b"car" | b"cur" | b"icondatapack" => Kind::Icon,
             b"blend" | b"obj" | b"fbx" | b"glb" | b"gltf" | b"usdz" | b"usd" | b"usdc" | b"stl"
             | b"3mf" | b"step" | b"dae" | b"exr" | b"hdr" | b"ktx" | b"dds" | b"cube" | b"scn"
             | b"reality" | b"abc" => Kind::Scene,
 
             b"exe" | b"com" | b"app" | b"efi" | b"elf" | b"kext" => Kind::Executable,
-            b"dylib" | b"so" | b"a" | b"dll" | b"lib" | b"node" | b"tbd" | b"jnilib" | b"sys" => {
-                Kind::Library
-            }
+            b"dylib" | b"so" | b"a" | b"dll" | b"lib" | b"node" | b"tbd" | b"jnilib" | b"sys"
+            | b"dyldlinkedit" | b"dylddata" => Kind::Library,
             b"o" | b"rlib" | b"rmeta" | b"pdb" | b"swiftmodule" | b"swiftdoc"
             | b"swiftinterface" | b"bc" | b"ll" | b"pch" | b"pcm" | b"d" | b"dwo" | b"gch"
-            | b"ilk" | b"sym" | b"timestamp" => Kind::BuildProduct,
+            | b"ilk" | b"sym" | b"symbols" | b"timestamp" | b"xcbuild" => Kind::BuildProduct,
             b"class" | b"pyc" | b"pyo" | b"wasm" | b"metallib" | b"jsa" | b"dex" | b"beam"
             | b"elc" | b"rpyc" | b"spv" | b"odex" => Kind::Bytecode,
             b"nib" | b"xib" | b"storyboard" | b"mom" | b"omo" | b"qml" | b"caar" => Kind::Interface,
@@ -260,7 +268,7 @@ impl Kind {
             b"caf" | b"mid" | b"midi" | b"logicx" | b"band" | b"als" | b"flp" | b"sf2"
             | b"loopdata" | b"aupreset" => Kind::AudioProject,
 
-            b"cache" | b"tmp" | b"temp" | b"swp" | b"dmp" | b"pid" => Kind::Cache,
+            b"cache" | b"tmp" | b"temp" | b"swp" | b"dmp" | b"hprof" | b"pid" => Kind::Cache,
             b"part" | b"partial" | b"download" | b"crdownload" | b"incomplete" => Kind::Partial,
             b"bak" | b"old" | b"orig" | b"backup" => Kind::Backup,
 
@@ -284,7 +292,19 @@ fn extension(name: &str) -> Option<&str> {
     }
 }
 
+/// Removes the number of a part, as in `train.tfrecord-00000-of-00016`.
+fn without_shard(name: &str) -> &str {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let split = || {
+        let (rest, count) = name.rsplit_once("-of-")?;
+        let (stem, index) = rest.rsplit_once('-')?;
+        (is_number(count) && is_number(index)).then_some(stem)
+    };
+    split().unwrap_or(name)
+}
+
 fn is_hash(name: &str) -> bool {
+    let name = name.strip_prefix("sha256-").unwrap_or(name);
     name.len() >= MIN_HASH_LENGTH && name.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
@@ -314,7 +334,16 @@ mod tests {
     fn recognises_files_without_an_extension() {
         assert_eq!(Kind::of_file("clang", true), Kind::Executable);
         assert_eq!(kind("8f14e45fceea167a5a36dedd4bea2543a1b2c3"), Kind::HashNamed);
+        assert_eq!(kind(&format!("sha256-{}", "a1".repeat(32))), Kind::HashNamed);
+        assert_eq!(kind("dyld_shared_cache_arm64e.01"), Kind::Library);
         assert_eq!(Kind::of_file("setup.py", true), Kind::Script);
+    }
+
+    #[test]
+    fn looks_past_the_numbers_of_parts() {
+        assert_eq!(kind("cassava-train.tfrecord-00000-of-00016"), Kind::Model);
+        assert_eq!(kind("variables.data-00000-of-00001"), Kind::RawData);
+        assert_eq!(kind("best-of-2020.mp3"), Kind::Music);
     }
 
     #[test]

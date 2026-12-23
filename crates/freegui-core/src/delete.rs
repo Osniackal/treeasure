@@ -298,4 +298,19 @@ mod tests {
         assert_eq!(outcomes, [Outcome::Cancelled]);
         assert!(file.exists());
     }
+
+    /// Run with `cargo test -p freegui-core -- --ignored`.
+    #[test]
+    #[ignore = "leaves a file in the Trash"]
+    fn moves_to_the_trash() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("freegui-test.txt");
+        fs::write(&file, "Created by a test of freegui. Safe to delete.").unwrap();
+        let progress = DeleteProgress::new(1);
+        let outcomes =
+            delete(&[target(file.clone(), 1)], Method::Trash, Path::new(HOME), &progress);
+        assert_eq!(outcomes, [Outcome::Deleted]);
+        assert_eq!(progress.fraction(), 1.0);
+        assert!(!file.exists());
+    }
 }

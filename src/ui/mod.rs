@@ -1,0 +1,10 @@
+//! Rendering. The state being rendered lives in [`crate::app`] and `freegui_core::browse`.
+
+pub mod browser;
+pub mod components;
+pub mod dialog;
+pub mod scanning;
+pub mod sidebar;
+pub mod theme;
+pub mod treemap;
+pub mod welcome;

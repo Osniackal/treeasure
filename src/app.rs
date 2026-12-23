@@ -1,0 +1,212 @@
+//! The root view: which screen is shown, and the background jobs behind them.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use freegui_core::browse::Browse;
+use freegui_core::progress::ScanProgress;
+use freegui_core::scan::{ScanOptions, scan};
+use freegui_core::volumes::{self, Volume};
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, PathPromptOptions,
+    Render, Task, Window, actions, div, prelude::*, rgb,
+};
+
+use crate::ui::browser::Browser;
+use crate::ui::{browser, scanning, theme, welcome};
+
+actions!(freegui, [Quit, OpenFolder, Rescan]);
+
+/// How often progress bars are redrawn.
+pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(33);
+
+pub fn bind_actions(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-w", Quit, None),
+        KeyBinding::new("cmd-o", OpenFolder, None),
+        KeyBinding::new("cmd-r", Rescan, None),
+    ]);
+    browser::bind_keys(cx);
+    cx.set_menus([
+        Menu::new("freegui").items([MenuItem::action("Quit freegui", Quit)]),
+        Menu::new("File").items([
+            MenuItem::action("Scan Folder…", OpenFolder),
+            MenuItem::action("Rescan", Rescan),
+        ]),
+        browser::menu(),
+    ]);
+}
+
+pub struct ScanJob {
+    pub root: PathBuf,
+    pub progress: Arc<ScanProgress>,
+    pub started: Instant,
+    /// Dropping it stops the redraws and discards the result.
+    _task: Task<()>,
+}
+
+impl Drop for ScanJob {
+    fn drop(&mut self) {
+        self.progress.cancel.cancel();
+    }
+}
+
+enum Screen {
+    Welcome { volumes: Vec<Volume>, error: Option<String> },
+    Scanning(ScanJob),
+    Browsing(Entity<Browser>),
+}
+
+pub struct FreeGui {
+    screen: Screen,
+    last_root: Option<PathBuf>,
+    focus: FocusHandle,
+}
+
+impl FreeGui {
+    pub fn new(folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+        let mut app = Self {
+            screen: Screen::Welcome { volumes: volumes::list(), error: None },
+            last_root: None,
+            focus: cx.focus_handle(),
+        };
+        if let Some(folder) = folder {
+            app.start_scan(folder, cx);
+        }
+        app
+    }
+
+    pub fn browser(&self) -> Option<&Entity<Browser>> {
+        match &self.screen {
+            Screen::Browsing(browser) => Some(browser),
+            _ => None,
+        }
+    }
+
+    pub fn start_scan(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        let progress = Arc::new(ScanProgress::default());
+        let work = cx.background_spawn({
+            let (root, progress) = (root.clone(), progress.clone());
+            async move {
+                let scan = scan(&root, &ScanOptions::default(), &progress)?;
+                Ok::<_, std::io::Error>(scan.map(|scan| Browse::new(scan, home())))
+            }
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let redraw = cx.spawn({
+                let this = this.clone();
+                async move |cx| redraw_regularly(this, cx).await
+            });
+            let result = work.await;
+            drop(redraw);
+            this.update(cx, |this, cx| this.finish_scan(result, cx)).ok();
+        });
+        self.last_root = Some(root.clone());
+        self.screen =
+            Screen::Scanning(ScanJob { root, progress, started: Instant::now(), _task: task });
+        cx.notify();
+    }
+
+    fn finish_scan(&mut self, result: std::io::Result<Option<Browse>>, cx: &mut Context<Self>) {
+        match result {
+            Ok(Some(browse)) => {
+                let focus = self.focus.clone();
+                self.screen = Screen::Browsing(cx.new(|_| Browser::new(browse, focus)));
+                cx.notify();
+            }
+            Ok(None) => self.show_welcome(None, cx),
+            Err(error) => {
+                let root = self.last_root.as_deref().unwrap_or(Path::new("")).display();
+                self.show_welcome(Some(format!("Could not scan {root}: {error}")), cx);
+            }
+        }
+    }
+
+    pub fn show_welcome(&mut self, error: Option<String>, cx: &mut Context<Self>) {
+        self.screen = Screen::Welcome { volumes: volumes::list(), error };
+        cx.notify();
+    }
+
+    pub fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        if self.is_deleting(cx) {
+            return;
+        }
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Scan".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = answer.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                this.update(cx, |this, cx| this.start_scan(path, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    pub fn rescan(&mut self, cx: &mut Context<Self>) {
+        if let Some(root) = self.last_root.clone()
+            && !self.is_deleting(cx)
+        {
+            self.start_scan(root, cx);
+        }
+    }
+
+    /// Leaving the browser during a deletion would hide its progress and result.
+    fn is_deleting(&self, cx: &App) -> bool {
+        matches!(&self.screen, Screen::Browsing(browser) if browser.read(cx).is_deleting())
+    }
+}
+
+pub fn home() -> PathBuf {
+    std::env::home_dir().unwrap_or_default()
+}
+
+/// Redraws a view until it is gone or the calling task is dropped.
+pub async fn redraw_regularly<T: 'static>(view: gpui::WeakEntity<T>, cx: &mut gpui::AsyncApp) {
+    loop {
+        cx.background_executor().timer(PROGRESS_INTERVAL).await;
+        if view.update(cx, |_, cx| cx.notify()).is_err() {
+            return;
+        }
+    }
+}
+
+impl Focusable for FreeGui {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for FreeGui {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let browsing = matches!(self.screen, Screen::Browsing(_));
+        let screen = match &self.screen {
+            Screen::Welcome { volumes, error } => {
+                welcome::render(volumes, error.as_deref(), cx).into_any_element()
+            }
+            Screen::Scanning(job) => scanning::render(job, cx).into_any_element(),
+            Screen::Browsing(browser) => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(browser::navigation(browser, cx))
+                .child(div().flex_1().min_h_0().child(browser.clone()))
+                .into_any_element(),
+        };
+        div()
+            .size_full()
+            .bg(rgb(theme::BACKGROUND))
+            .text_color(rgb(theme::TEXT))
+            .on_action(cx.listener(|this, _: &OpenFolder, _, cx| this.choose_folder(cx)))
+            .on_action(cx.listener(|this, _: &Rescan, _, cx| this.rescan(cx)))
+            .when(!browsing, |root| root.track_focus(&self.focus))
+            .child(screen)
+    }
+}

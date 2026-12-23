@@ -49,3 +49,8 @@ therefore has its own `main`. It renders off-screen and needs no screen recordin
 treemap, a range goes by layout order, which keeps neighbours together, and only includes files (and
 folders too small to show their content). Otherwise, picking two files on both sides of a folder's
 edge would select the whole folder, one keystroke away from deleting it.
+
+## 2026-12-23: Own tooltip in the treemap
+
+GPUI's tooltips belong to elements, but the treemap is a single one, and an element per tile would be
+slow. Its tooltip is drawn by the browser and follows the pointer.

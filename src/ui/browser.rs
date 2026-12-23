@@ -95,7 +95,10 @@ pub struct Browser {
     pub tab: Tab,
     /// When set, files of other kinds are dimmed.
     pub highlighted_kind: Option<Kind>,
+    /// The node under the pointer in the treemap.
     pub hovered: Option<NodeId>,
+    /// Where the pointer last was in the treemap.
+    pub pointer: Point<Pixels>,
     pub list_scroll: UniformListScrollHandle,
     pub treemap_bounds: Bounds<Pixels>,
     tiles: Rc<[Tile]>,
@@ -114,6 +117,7 @@ impl Browser {
             tab: Tab::Folders,
             highlighted_kind: None,
             hovered: None,
+            pointer: Point::default(),
             list_scroll: UniformListScrollHandle::new(),
             treemap_bounds: Bounds::default(),
             tiles: Rc::new([]),
@@ -629,6 +633,9 @@ impl Render for Browser {
         };
         let context_menu = self.context_menu.map(|position| self.render_context_menu(position, cx));
 
+        let covered = dialog.is_some() || context_menu.is_some();
+        let tooltip = if covered { None } else { treemap::tooltip(self) };
+
         div()
             .size_full()
             .relative()
@@ -661,6 +668,7 @@ impl Render for Browser {
                 ),
             )
             .child(self.render_status())
+            .children(tooltip)
             .children(context_menu)
             .children(dialog)
     }

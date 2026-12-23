@@ -4,11 +4,12 @@ use freegui_core::format;
 use freegui_core::treemap::{HEADER_HEIGHT, Rect, Tile, TileStyle, selectable};
 use gpui::{
     App, Background, BorderStyle, Bounds, Context, Hsla, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, SharedString, TextAlign, Window, canvas, div, fill,
-    linear_color_stop, linear_gradient, outline, point, prelude::*, px, rgb, size,
+    MouseMoveEvent, Pixels, Point, SharedString, TextAlign, Window, anchored, canvas, deferred,
+    div, fill, linear_color_stop, linear_gradient, outline, point, prelude::*, px, rgb, size,
 };
 
 use super::browser::Browser;
+use super::components::NodeTooltip;
 use super::theme;
 
 const FONT_SIZE: Pixels = px(11.0);
@@ -18,6 +19,8 @@ const CHARACTER_WIDTH: f32 = 6.2;
 const MIN_LABEL_SIZE: (f32, f32) = (44.0, 18.0);
 /// Smaller tiles get a flat color, as shading would not be noticeable.
 const MIN_SHADED_SIDE: f32 = 6.0;
+/// Keeps the tooltip clear of the pointer.
+const TOOLTIP_OFFSET: (f32, f32) = (12.0, 18.0);
 
 pub fn render(cx: &mut Context<Browser>) -> impl IntoElement + use<> {
     let browser = cx.entity();
@@ -27,11 +30,10 @@ pub fn render(cx: &mut Context<Browser>) -> impl IntoElement + use<> {
         .overflow_hidden()
         .rounded_md()
         .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-            let hovered = this.node_at(event.position);
-            if this.hovered != hovered {
-                this.hovered = hovered;
-                cx.notify();
-            }
+            this.hovered = this.node_at(event.position);
+            this.pointer = event.position;
+            // The tooltip follows the pointer, so every movement counts.
+            cx.notify();
         }))
         .on_hover(cx.listener(|this, inside: &bool, _, cx| {
             if !inside && this.hovered.take().is_some() {
@@ -84,6 +86,15 @@ pub fn render(cx: &mut Context<Browser>) -> impl IntoElement + use<> {
             )
             .size_full(),
         )
+}
+
+/// The name of the tile under the pointer, which often has no room for it.
+pub fn tooltip(browser: &Browser) -> Option<impl IntoElement + use<>> {
+    let node = browser.hovered?;
+    let content = NodeTooltip::new(browser.browse.tree(), node);
+    let position = browser.pointer + point(px(TOOLTIP_OFFSET.0), px(TOOLTIP_OFFSET.1));
+    let anchored = anchored().position(position).snap_to_window_with_margin(px(8.0));
+    Some(deferred(anchored.child(content.element())))
 }
 
 fn paint(

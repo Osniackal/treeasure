@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use super::browser::Browser;
-use super::components::path_label;
+use super::components::{NodeTooltip, path_label};
 use super::theme;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -287,6 +287,7 @@ fn selectable(
                 this.click(node, modifiers, listed, cx);
             }
         }))
+        .tooltip(NodeTooltip::new(browser.browse.tree(), node).build())
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, event: &MouseDownEvent, _, cx| {

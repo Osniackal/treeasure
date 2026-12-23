@@ -1,5 +1,6 @@
 //! Building blocks shared by the screens.
 
+use freegui_core::{NodeId, Tree, format};
 use gpui::{
     AnyView, App, Context, Div, ElementId, Render, SharedString, Stateful, Window, div, prelude::*,
     px, relative, rgb,
@@ -101,18 +102,64 @@ pub fn modal(card: impl IntoElement) -> Div {
 
 struct Tooltip(SharedString);
 
+/// Wide enough for most names; longer ones wrap.
+const MAX_TOOLTIP_WIDTH: f32 = 460.0;
+
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(theme::BORDER))
-            .bg(rgb(theme::RAISED))
-            .text_color(rgb(theme::TEXT))
-            .text_xs()
-            .child(self.0.clone())
+        tooltip_box().child(self.0.clone())
+    }
+}
+
+fn tooltip_box() -> Div {
+    div()
+        .max_w(px(MAX_TOOLTIP_WIDTH))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(theme::BORDER))
+        .bg(rgb(theme::RAISED))
+        .text_color(rgb(theme::TEXT))
+        .text_xs()
+}
+
+/// Describes a file or folder, starting with its full name.
+#[derive(Clone)]
+pub struct NodeTooltip {
+    name: SharedString,
+    detail: SharedString,
+}
+
+impl NodeTooltip {
+    pub fn new(tree: &Tree, node: NodeId) -> Self {
+        let content = if tree.is_dir(node) {
+            format::plural(tree.files(node), "file")
+        } else {
+            tree.kind(node).label().to_owned()
+        };
+        Self {
+            name: tree.name(node).to_owned().into(),
+            detail: format!("{} · {content}", format::bytes(tree.size(node))).into(),
+        }
+    }
+
+    pub fn element(&self) -> Div {
+        tooltip_box()
+            .shadow_md()
+            .child(self.name.clone())
+            .child(div().text_color(rgb(theme::MUTED)).child(self.detail.clone()))
+    }
+
+    /// To be passed to `tooltip` of an element.
+    pub fn build(self) -> impl Fn(&mut Window, &mut App) -> AnyView {
+        move |_, cx| cx.new(|_| self.clone()).into()
+    }
+}
+
+impl Render for NodeTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.element()
     }
 }
 

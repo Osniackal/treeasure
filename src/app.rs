@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use freegui_core::browse::Browse;
 use freegui_core::progress::ScanProgress;
-use freegui_core::scan::{ScanOptions, scan};
+use freegui_core::scan::{Cache, ScanOptions, scan};
 use freegui_core::volumes::{self, Volume};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, PathPromptOptions,
@@ -16,7 +16,7 @@ use gpui::{
 use crate::ui::browser::Browser;
 use crate::ui::{browser, scanning, theme, welcome};
 
-actions!(freegui, [Quit, OpenFolder, Rescan]);
+actions!(freegui, [Quit, OpenFolder, Rescan, FullRescan]);
 
 /// How often progress bars are redrawn.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(33);
@@ -28,6 +28,7 @@ pub fn bind_actions(cx: &mut App) {
         KeyBinding::new("cmd-w", Quit, None),
         KeyBinding::new("cmd-o", OpenFolder, None),
         KeyBinding::new("cmd-r", Rescan, None),
+        KeyBinding::new("shift-cmd-r", FullRescan, None),
     ]);
     browser::bind_keys(cx);
     cx.set_menus([
@@ -35,6 +36,7 @@ pub fn bind_actions(cx: &mut App) {
         Menu::new("File").items([
             MenuItem::action("Scan Folder…", OpenFolder),
             MenuItem::action("Rescan", Rescan),
+            MenuItem::action("Rescan Everything", FullRescan),
         ]),
         browser::menu(),
     ]);
@@ -87,12 +89,20 @@ impl FreeGui {
     }
 
     pub fn start_scan(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        self.scan(root, Cache::of_user(&home()), cx);
+    }
+
+    fn scan(&mut self, root: PathBuf, cache: Cache, cx: &mut Context<Self>) {
         let progress = Arc::new(ScanProgress::default());
         let work = cx.background_spawn({
             let (root, progress) = (root.clone(), progress.clone());
             async move {
-                let scan = scan(&root, &ScanOptions::default(), &progress)?;
-                Ok::<_, std::io::Error>(scan.map(|scan| Browse::new(scan, home())))
+                let options = ScanOptions { cache: Some(cache), ..ScanOptions::default() };
+                let Some(mut scan) = scan(&root, &options, &progress)? else {
+                    return Ok((None, None));
+                };
+                let snapshot = scan.snapshot.take();
+                Ok::<_, std::io::Error>((Some(Browse::new(scan, home())), snapshot))
             }
         });
         let task = cx.spawn(async move |this, cx| {
@@ -102,6 +112,13 @@ impl FreeGui {
             });
             let result = work.await;
             drop(redraw);
+            let result = result.map(|(browse, snapshot)| {
+                if let Some(snapshot) = snapshot {
+                    // Without it, the next scan merely takes longer.
+                    cx.background_spawn(async move { snapshot.save().ok() }).detach();
+                }
+                browse
+            });
             this.update(cx, |this, cx| this.finish_scan(result, cx)).ok();
         });
         self.last_root = Some(root.clone());
@@ -151,10 +168,19 @@ impl FreeGui {
     }
 
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
+        self.rescan_with(Cache::of_user(&home()), cx);
+    }
+
+    /// Scans again without relying on the journal of changes.
+    fn rescan_everything(&mut self, cx: &mut Context<Self>) {
+        self.rescan_with(Cache { reuse: false, ..Cache::of_user(&home()) }, cx);
+    }
+
+    fn rescan_with(&mut self, cache: Cache, cx: &mut Context<Self>) {
         if let Some(root) = self.last_root.clone()
             && !self.is_deleting(cx)
         {
-            self.start_scan(root, cx);
+            self.scan(root, cache, cx);
         }
     }
 
@@ -206,6 +232,7 @@ impl Render for FreeGui {
             .text_color(rgb(theme::TEXT))
             .on_action(cx.listener(|this, _: &OpenFolder, _, cx| this.choose_folder(cx)))
             .on_action(cx.listener(|this, _: &Rescan, _, cx| this.rescan(cx)))
+            .on_action(cx.listener(|this, _: &FullRescan, _, cx| this.rescan_everything(cx)))
             .when(!browsing, |root| root.track_focus(&self.focus))
             .child(screen)
     }

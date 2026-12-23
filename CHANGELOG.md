@@ -12,4 +12,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that highlights types.
 - Selecting several items with ⌘-click and ⇧-click.
 - Folder list, largest files, and suggestions of what can be cleaned up.
+- Scanning a folder again only reads what has changed since. ⇧⌘R reads everything.
 - Move to the Trash or delete permanently, with confirmation, progress, and protected folders.

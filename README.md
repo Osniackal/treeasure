@@ -25,6 +25,10 @@ System Settings › Privacy & Security.
 | Arrow keys | Move through the folder list |
 | Esc | Close, deselect, zoom out |
 | ⌘O, ⌘R | Scan another folder, rescan |
+| ⇧⌘R | Rescan everything, without the cache |
+
+The results of the last three slow scans are kept in `~/Library/Caches/freegui`, up to a few hundred MB
+each. Scanning the same folder again then only reads what has changed.
 
 The bar below the treemap shows what the current folder consists of. Point at a type to highlight it,
 or click it to keep it highlighted. If there are many types, they are grouped, and pointing at a group

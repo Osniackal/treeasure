@@ -18,7 +18,9 @@ const LINE_HEIGHT: Pixels = px(14.0);
 const CHARACTER_WIDTH: f32 = 6.2;
 const MIN_LABEL_SIZE: (f32, f32) = (44.0, 18.0);
 /// Smaller tiles get a flat color, as shading would not be noticeable.
-const MIN_SHADED_SIDE: f32 = 4.0;
+const MIN_SHADED_SIDE: f32 = 1.5;
+/// Tiles that take up this much of a folder are not worth separating from it.
+const FILLING_SHARE: f32 = 0.9;
 /// Keeps the tooltip clear of the pointer.
 const TOOLTIP_OFFSET: (f32, f32) = (12.0, 18.0);
 
@@ -106,20 +108,24 @@ fn paint(
 ) {
     let mut labels = Vec::new();
     let mut outlines = Vec::new();
+    let mut folders = FolderCushions::default();
     {
         let browser = browser.read(cx);
         let tree = browser.browse.tree();
         for tile in tiles {
+            folders.finish_outside(tile.depth, origin, window);
             let Appearance { color, shaded, dimmed, label } = appearance(tile, browser);
             // Neighbours touch, as GPUI rounds their common edge to the same pixel.
             let bounds = to_bounds(tile.rect, origin);
             window.paint_quad(fill(bounds, color));
             if shaded {
-                cushion::paint(bounds, window);
+                cushion::FILE.paint(bounds, window);
             }
             if dimmed {
                 window.paint_quad(fill(bounds, Hsla::from(rgb(theme::BACKGROUND)).opacity(0.75)));
             }
+
+            folders.add(tile);
 
             if let Some((color, with_size)) = label {
                 labels.push((tile.node, bounds, color, with_size));
@@ -130,6 +136,7 @@ fn paint(
                 outlines.push((bounds, gpui::white().opacity(0.6)));
             }
         }
+        folders.finish_outside(0, origin, window);
         // Texts are created here to end the borrow of the tree before painting them.
         labels
             .iter()
@@ -147,6 +154,57 @@ fn paint(
     for (bounds, color) in outlines {
         window.paint_quad(outline(bounds, color, BorderStyle::Solid).border_widths(px(2.0)));
     }
+}
+
+/// Shades folders once all of their content, which follows them in the layout, has been painted.
+#[derive(Default)]
+struct FolderCushions {
+    /// The folders around the current tile with the area of their content, from the outside in.
+    open: Vec<OpenFolder>,
+}
+
+struct OpenFolder {
+    depth: u16,
+    content: Rect,
+    /// Whether shading would only do harm: headers in the content separate it already and have to
+    /// stay readable, and a file that fills the folder has the same shading itself.
+    flat: bool,
+}
+
+impl FolderCushions {
+    fn add(&mut self, tile: &Tile) {
+        let content = match tile.style {
+            TileStyle::Leaf(_) => {
+                if let Some(folder) = self.open.last_mut() {
+                    folder.flat |= fills(&tile.rect, &folder.content);
+                }
+                return;
+            }
+            TileStyle::Folder { header: false } => tile.rect,
+            TileStyle::Folder { header: true } => {
+                self.open.iter_mut().for_each(|outer| outer.flat = true);
+                tile.rect.below(HEADER_HEIGHT)
+            }
+        };
+        self.open.push(OpenFolder { depth: tile.depth, content, flat: false });
+    }
+
+    /// Shades the folders that a tile at `depth` is not in.
+    fn finish_outside(&mut self, depth: u16, origin: Point<Pixels>, window: &mut Window) {
+        while let Some(folder) = self.open.pop_if(|folder| folder.depth >= depth) {
+            // The root needs no separation, and a folder that nearly fills the enclosing one would
+            // only make it darker.
+            let separates =
+                self.open.last().is_some_and(|outer| !fills(&folder.content, &outer.content));
+            if separates && !folder.flat {
+                cushion::FOLDER.paint(to_bounds(folder.content, origin), window);
+            }
+        }
+    }
+}
+
+fn fills(inner: &Rect, outer: &Rect) -> bool {
+    inner.area() >= outer.area() * FILLING_SHARE
 }
 
 struct Appearance {

@@ -1,0 +1,59 @@
+//! Compares scan strategies.
+//!
+//! Scans a generated folder, or the folder named by `FREEGUI_BENCH_DIR`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use freegui_core::scan::{Backend, ScanOptions, scan};
+
+/// 40,000 files in 2,000 folders, three levels deep.
+fn generate(root: &Path) {
+    for dir in 0..2000 {
+        let dir = root.join(format!("{}/{}/{dir}", dir % 10, dir % 100));
+        std::fs::create_dir_all(&dir).unwrap();
+        for file in 0..20 {
+            std::fs::write(dir.join(format!("file-{file}.txt")), "content").unwrap();
+        }
+    }
+}
+
+/// The obvious implementation, as a baseline.
+fn naive(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let mut size = 0;
+    for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+        let Ok(metadata) = entry.metadata() else { continue };
+        size += if metadata.is_dir() { naive(&entry.path()) } else { metadata.blocks() * 512 };
+    }
+    size
+}
+
+fn bench(criterion: &mut Criterion) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = std::env::var_os("FREEGUI_BENCH_DIR").map(PathBuf::from).unwrap_or_else(|| {
+        generate(temp.path());
+        temp.path().to_owned()
+    });
+
+    let mut group = criterion.benchmark_group("scan");
+    group.sample_size(10);
+    group.bench_function("naive", |bencher| bencher.iter(|| naive(&root)));
+    let backends = [
+        #[cfg(target_os = "macos")]
+        Backend::Bulk,
+        Backend::Portable,
+    ];
+    for backend in backends {
+        for threads in [1, 2, 4, 6, 8, 16] {
+            let options = ScanOptions { backend, threads };
+            group.bench_function(BenchmarkId::new(format!("{backend:?}"), threads), |bencher| {
+                bencher.iter(|| scan(&root, &options, &Arc::default()).unwrap());
+            });
+        }
+    }
+}
+
+criterion_group!(benches, bench);
+criterion_main!(benches);

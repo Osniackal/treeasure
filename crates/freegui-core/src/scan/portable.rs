@@ -1,0 +1,70 @@
+//! Reads folders with the standard library.
+
+use std::io;
+use std::path::Path;
+
+use super::{RawEntry, RawListing};
+use crate::tree::EntryType;
+
+#[cfg(unix)]
+pub fn device(path: &Path) -> io::Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(std::fs::symlink_metadata(path)?.dev())
+}
+
+#[cfg(not(unix))]
+pub fn device(_path: &Path) -> io::Result<u64> {
+    Ok(0)
+}
+
+pub fn read(path: &Path, devices: &[u64]) -> io::Result<RawListing> {
+    let mut listing = RawListing { device: device(path)?, ..RawListing::default() };
+    if !devices.contains(&listing.device) {
+        return Ok(listing);
+    }
+    for entry in std::fs::read_dir(path)? {
+        let entry = entry?;
+        // The entry may be gone by now, which is no reason to give up on the folder.
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let is_dir = metadata.is_dir();
+        let name = listing.push_name(&entry.file_name().to_string_lossy());
+        listing.entries.push(RawEntry {
+            name,
+            size: if is_dir { 0 } else { allocated(&metadata) },
+            modified: modified(&metadata),
+            entry_type: if is_dir { EntryType::Dir } else { EntryType::File },
+            hard_link: if is_dir { None } else { hard_link(&metadata) },
+        });
+    }
+    Ok(listing)
+}
+
+fn modified(metadata: &std::fs::Metadata) -> u32 {
+    let modified = metadata.modified().ok();
+    modified
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |age| age.as_secs() as u32)
+}
+
+#[cfg(unix)]
+fn allocated(metadata: &std::fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::blocks(metadata) * 512
+}
+
+#[cfg(not(unix))]
+fn allocated(metadata: &std::fs::Metadata) -> u64 {
+    metadata.len()
+}
+
+#[cfg(unix)]
+fn hard_link(metadata: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    (metadata.nlink() > 1).then(|| metadata.ino())
+}
+
+#[cfg(not(unix))]
+fn hard_link(_metadata: &std::fs::Metadata) -> Option<u64> {
+    None
+}

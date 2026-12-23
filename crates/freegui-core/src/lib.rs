@@ -1,0 +1,14 @@
+//! Everything freegui does that is not drawing: scanning, measuring, laying out and deleting.
+
+pub mod cleanup;
+pub mod delete;
+pub mod format;
+pub mod kind;
+pub mod progress;
+pub mod scan;
+pub mod tree;
+pub mod treemap;
+pub mod volumes;
+
+pub use kind::Kind;
+pub use tree::{NodeId, Tree};

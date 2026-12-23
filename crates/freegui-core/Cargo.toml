@@ -1,0 +1,22 @@
+[package]
+name = "freegui-core"
+version = "0.1.0"
+edition = "2024"
+description = "Disk scanning, treemap layout and deletion, independent of any UI"
+
+[dependencies]
+libc = "0.2.192"
+rayon = "1.12.0"
+trash = "5.4.2"
+
+[dev-dependencies]
+criterion = "0.8.2"
+tempfile = "3.27.0"
+
+[[bench]]
+name = "scan"
+harness = false
+
+[[bench]]
+name = "analysis"
+harness = false

@@ -75,3 +75,26 @@ every file, which then makes files without an extension count as programs.
 The bar of a group appears while pointing at the group. It covers the bottom of the treemap instead
 of taking space from it, because that would lay out the treemap again and move everything on each
 hover. It touches the bar below so that the pointer can get there without leaving both.
+
+## 2026-12-23: Cache based on the FSEvents journal
+
+Scans start from the previous result and read the folders that FSEvents lists as changed. Modification
+times of folders would not do: they ignore files that grow, and checking them means visiting every
+folder. Traps, each of which led to wrong sizes in tests or would have:
+
+- The journal lags behind by some milliseconds. We write a marker file and wait until it is mentioned.
+  It has a folder of its own, because events only name folders.
+- Changes to a folder in quick succession are merged into the first one, which may be before the
+  position that was saved. We start reading a little earlier.
+- Changes are found by path, but a path may belong to another folder by now. A folder only keeps its
+  listing if both its name and inode are the same; renamed ones are read completely.
+- Files that are still open are not mentioned. Folders with files of 64 MB or more are always read.
+- Being granted access by the privacy settings is no change. Unreadable folders are tried again, but
+  only a sample of large groups, as each refusal takes 10 ms.
+- New hard links only mention the folder of the new name, so all files are kept with their inode.
+- Modification times of folders themselves may be outdated. Nothing uses them so far.
+
+## 2026-12-23: Fixed number of cache files
+
+There are three, and new results overwrite the oldest. That bounds the space used without a second way
+to delete files.

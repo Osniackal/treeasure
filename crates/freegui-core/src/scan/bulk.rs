@@ -2,6 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::num::NonZeroU64;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
@@ -22,10 +23,11 @@ pub fn read(path: &Path, devices: &[u64], buffer: &mut Vec<u64>) -> io::Result<R
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(path)?;
-    let mut listing = RawListing { device: dir.metadata()?.dev(), ..RawListing::default() };
-    if !devices.contains(&listing.device) {
+    let mut listing = RawListing::default();
+    let Some(volume) = super::volume(devices, dir.metadata()?.dev()) else {
         return Ok(listing);
-    }
+    };
+    listing.volume = volume;
     buffer.resize(BUFFER_LEN, 0);
     loop {
         let count = fill(&dir, buffer)?;
@@ -144,13 +146,15 @@ fn parse(mut bytes: &[u8], count: usize, listing: &mut RawListing) -> Option<()>
         let size = if has(file, ATTR_FILE_ALLOCSIZE) { fields.u64()? } else { 0 };
 
         let name = listing.push_name(&String::from_utf8_lossy(name));
+        let is_dir = object_type == VDIR;
         listing.entries.push(RawEntry {
             name,
             size,
             modified,
-            entry_type: if object_type == VDIR { EntryType::Dir } else { EntryType::File },
+            entry_type: if is_dir { EntryType::Dir } else { EntryType::File },
             executable: mode & 0o111 != 0,
-            hard_link: (links > 1).then_some(inode),
+            inode: NonZeroU64::new(inode),
+            hard_linked: !is_dir && links > 1,
         });
     }
     Some(())

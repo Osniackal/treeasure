@@ -24,6 +24,21 @@ when additional ones should pay off.
 Reading permissions, to recognise programs, was added later. It changed the default backend's time for
 `/System/Library` from 1.30 s to 1.33 s, which is within the noise.
 
+### Scanning again
+
+| Folder | Entries | Full scan | With the cache | Size of the cache |
+| --- | ---: | ---: | ---: | ---: |
+| Generated folder | 42,000 | 28.9 ms | 87.2 ms (so not used below 1 s) | – |
+| `/System/Library` | 481,000 | 1.32 s | 44 ms | – |
+
+98% of a full scan is spent in the kernel, about half each in `open` and `getattrlistbulk`. Opening
+folders relative to their parent, leaving out the last call per folder, smaller buffers and fewer
+attributes were tried, and all made less than 5% of a difference.
+
+Journal replay takes about 1 µs per event. The scanner skips the cache when replay would take
+more than half the time of a full scan. It samples previously unreadable folders because repeated
+permission checks can be slow.
+
 ## Working with the result
 
 | Operation | Project folder | `/System/Library` (481,000 entries) |

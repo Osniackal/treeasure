@@ -1,9 +1,11 @@
 //! The scanned file system, stored as one flat arena.
 
+use std::num::NonZeroU64;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::kind::Kind;
 
@@ -18,14 +20,14 @@ impl NodeId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum EntryType {
     File,
     Dir,
 }
 
 /// One entry of a folder as reported by a scan backend.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Entry {
     /// Range of the name in the listing's `names`.
     pub name: Range<u32>,
@@ -33,15 +35,20 @@ pub(crate) struct Entry {
     pub modified: u32,
     pub entry_type: EntryType,
     pub executable: bool,
+    pub inode: Option<NonZeroU64>,
+    /// Whether it is a file with more hard links than this one.
+    pub hard_linked: bool,
     /// For a folder that was descended into: the id of its [`Listing`].
     pub listing: Option<u32>,
 }
 
 /// The content of one folder. Ids are handed out by the scanner so that a folder's id is always
 /// greater than its parent's, which lets [`Tree::build`] work in linear passes.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Listing {
     pub id: u32,
+    /// Which of the volumes in the scan it is on. Inodes are only unique within one.
+    pub volume: u8,
     pub names: String,
     pub entries: Vec<Entry>,
 }
@@ -70,6 +77,13 @@ pub struct Tree {
     names: String,
     nodes: Vec<Node>,
     order: Vec<NodeId>,
+}
+
+impl Listing {
+    /// The name of one of its entries, or `None` if the range is invalid.
+    pub fn name(&self, entry: &Entry) -> Option<&str> {
+        self.names.get(entry.name.start as usize..entry.name.end as usize)
+    }
 }
 
 impl Tree {
@@ -383,6 +397,8 @@ pub(crate) mod testing {
                     modified: 0,
                     entry_type,
                     executable: false,
+                    inode: None,
+                    hard_linked: false,
                     listing,
                 });
             };
@@ -395,7 +411,7 @@ pub(crate) mod testing {
                 subdirs.push((*next, subdir));
                 *next += 1;
             }
-            out.push(Listing { id, names, entries });
+            out.push(Listing { id, volume: 0, names, entries });
             for (id, subdir) in subdirs {
                 list(subdir, id, next, out);
             }

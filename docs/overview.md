@@ -21,4 +21,6 @@ Disk Inventory X, and has to be fast enough that scanning a whole disk is no rea
 - A scan of `/` leaves out other volumes of the startup disk (swap, Preboot, Recovery) and the
   service folders at the root of the data volume, so its total is below the used space.
 - The tree is a snapshot. Changes made elsewhere show up after a rescan.
+- Scanning again relies on the journal of macOS. It misses the growth of files below 64 MB for as long
+  as they stay open. ⇧⌘R scans without it.
 - File names that are not valid UTF-8 are displayed, but cannot be deleted.

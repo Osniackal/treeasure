@@ -1,6 +1,7 @@
 //! Reads folders with the standard library.
 
 use std::io;
+use std::num::NonZeroU64;
 use std::path::Path;
 
 use super::{RawEntry, RawListing};
@@ -18,10 +19,11 @@ pub fn device(_path: &Path) -> io::Result<u64> {
 }
 
 pub fn read(path: &Path, devices: &[u64]) -> io::Result<RawListing> {
-    let mut listing = RawListing { device: device(path)?, ..RawListing::default() };
-    if !devices.contains(&listing.device) {
+    let mut listing = RawListing::default();
+    let Some(volume) = super::volume(devices, device(path)?) else {
         return Ok(listing);
-    }
+    };
+    listing.volume = volume;
     for entry in std::fs::read_dir(path)? {
         let entry = entry?;
         // The entry may be gone by now, which is no reason to give up on the folder.
@@ -36,7 +38,8 @@ pub fn read(path: &Path, devices: &[u64]) -> io::Result<RawListing> {
             modified: modified(&metadata),
             entry_type: if is_dir { EntryType::Dir } else { EntryType::File },
             executable: !is_dir && executable(&metadata),
-            hard_link: if is_dir { None } else { hard_link(&metadata) },
+            inode: inode(&metadata),
+            hard_linked: !is_dir && hard_linked(&metadata),
         });
     }
     Ok(listing)
@@ -70,12 +73,21 @@ fn executable(_metadata: &std::fs::Metadata) -> bool {
 }
 
 #[cfg(unix)]
-fn hard_link(metadata: &std::fs::Metadata) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    (metadata.nlink() > 1).then(|| metadata.ino())
+fn inode(metadata: &std::fs::Metadata) -> Option<NonZeroU64> {
+    NonZeroU64::new(std::os::unix::fs::MetadataExt::ino(metadata))
+}
+
+#[cfg(unix)]
+fn hard_linked(metadata: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::MetadataExt::nlink(metadata) > 1
 }
 
 #[cfg(not(unix))]
-fn hard_link(_metadata: &std::fs::Metadata) -> Option<u64> {
+fn hard_linked(_metadata: &std::fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+fn inode(_metadata: &std::fs::Metadata) -> Option<NonZeroU64> {
     None
 }

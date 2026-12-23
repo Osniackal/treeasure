@@ -33,6 +33,12 @@ impl Weight {
         let per_child = self.0 / (children + 1);
         (Weight(self.0 - per_child * children), Weight(per_child))
     }
+
+    /// Divides everything among `parts`. Returns `(remainder, share per part)`.
+    pub fn divide(self, parts: usize) -> (Weight, Weight) {
+        let per_part = self.0.checked_div(parts as u64).unwrap_or(0);
+        (Weight(self.0 - per_part * parts as u64), Weight(per_part))
+    }
 }
 
 #[derive(Default)]
@@ -106,6 +112,8 @@ mod tests {
         for children in [0, 1, 3, 7, 1000] {
             let (own, each) = Weight::WHOLE.split(children);
             assert_eq!(own.0 + each.0 * children as u64, Weight::WHOLE.0);
+            let (rest, each) = Weight::WHOLE.divide(children);
+            assert_eq!(rest.0 + each.0 * children as u64, Weight::WHOLE.0);
         }
     }
 }

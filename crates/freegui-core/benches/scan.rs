@@ -4,9 +4,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use freegui_core::scan::{Backend, ScanOptions, scan};
+use freegui_core::scan::{Backend, Cache, ScanOptions, scan};
 
 /// 40,000 files in 2,000 folders, three levels deep.
 fn generate(root: &Path) {
@@ -47,11 +48,27 @@ fn bench(criterion: &mut Criterion) {
     ];
     for backend in backends {
         for threads in [1, 2, 4, 6, 8, 16] {
-            let options = ScanOptions { backend, threads };
+            let options = ScanOptions { backend, threads, cache: None };
             group.bench_function(BenchmarkId::new(format!("{backend:?}"), threads), |bencher| {
                 bencher.iter(|| scan(&root, &options, &Arc::default()).unwrap());
             });
         }
+    }
+
+    // Only macOS has the journal that this needs.
+    if cfg!(target_os = "macos") {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = Cache { folder: folder.path().into(), reuse: true, worthwhile: Duration::ZERO };
+        let options = ScanOptions { cache: Some(cache), ..ScanOptions::default() };
+        let first = scan(&root, &options, &Arc::default()).unwrap().unwrap();
+        first.snapshot.unwrap().save().unwrap();
+        group.bench_function("cached", |bencher| {
+            bencher.iter(|| {
+                let scan = scan(&root, &options, &Arc::default()).unwrap().unwrap();
+                assert!(scan.from_cache);
+                scan
+            });
+        });
     }
 }
 

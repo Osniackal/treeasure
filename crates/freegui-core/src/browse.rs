@@ -373,7 +373,12 @@ mod tests {
             ("film.mov", 900),
             (".Trash/junk", 50),
         ];
-        let scan = Scan { tree: tree("/Users/me", &files), unreadable: Vec::new() };
+        let scan = Scan {
+            tree: tree("/Users/me", &files),
+            unreadable: Vec::new(),
+            snapshot: None,
+            from_cache: false,
+        };
         Browse::new(scan, PathBuf::from("/Users/me"))
     }
 

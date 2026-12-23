@@ -5,9 +5,12 @@
 use crate::kind::Kind;
 use crate::tree::{NodeId, Tree};
 
-/// Nodes that would cover less than this many square pixels are left out. This bounds the layout
-/// by the size of the window instead of by the number of files.
+/// Nodes that would cover less than this many square pixels are not all shown, see [`sample`]. This
+/// bounds the layout by the size of the window instead of by the number of files.
 const MIN_AREA: f32 = 12.0;
+/// The area that the nodes picked by [`sample`] get, unless that would be too many of them.
+const SAMPLE_AREA: f32 = 48.0;
+const MAX_SAMPLES: f32 = 4000.0;
 /// Folders thinner than this are drawn as one tile.
 const MIN_FOLDER_SIDE: f32 = 8.0;
 const PADDING: f32 = 1.0;
@@ -65,10 +68,13 @@ pub struct Tile {
 
 /// Lays out `root` in a `width` by `height` area. Folders come before their content, so drawing
 /// the tiles in order gives the right result.
+///
+/// Files too small to be visible are represented by some of them, enlarged to fill the space of all.
 pub fn layout(tree: &Tree, root: NodeId, width: f32, height: f32) -> Vec<Tile> {
     let mut tiles = Vec::new();
     let mut pending = vec![(root, Rect::new(0.0, 0.0, width, height), 0u16)];
     let mut rects = Vec::new();
+    let mut samples = Vec::new();
     while let Some((node, rect, depth)) = pending.pop() {
         let splits = tree.is_dir(node)
             && !tree.children(node).is_empty()
@@ -89,19 +95,44 @@ pub fn layout(tree: &Tree, root: NodeId, width: f32, height: f32) -> Vec<Tile> {
         }
         let children = tree.children(node);
         let scale = f64::from(inner.area()) / tree.size(node).max(1) as f64;
+        let area = |child: &NodeId| (tree.size(*child) as f64 * scale) as f32;
+        let (visible, tiny) =
+            children.split_at(children.partition_point(|child| area(child) >= MIN_AREA));
         rects.clear();
-        squarify(
-            children
-                .iter()
-                .map(|child| (tree.size(*child) as f64 * scale) as f32)
-                .take_while(|area| *area >= MIN_AREA),
-            inner,
-            &mut rects,
-        );
-        let placed = children.iter().zip(&rects);
+        let mut space = inner;
+        squarify(visible.iter().map(area), &mut space, &mut rects);
+
+        samples.clear();
+        let sample_area = sample(tree, tiny, scale, &mut samples);
+        squarify(samples.iter().map(|_| sample_area), &mut space, &mut rects);
+
+        let placed = visible.iter().chain(&samples).zip(&rects);
         pending.extend(placed.map(|(child, rect)| (*child, *rect, depth + 1)));
     }
     tiles
+}
+
+/// Picks some of the nodes that are too small to be shown, and returns the area that each needs to
+/// fill the space of all of them. Picking at equal steps of the total size keeps the mix of types.
+fn sample(tree: &Tree, tiny: &[NodeId], scale: f64, picked: &mut Vec<NodeId>) -> f32 {
+    let total: u64 = tiny.iter().map(|node| tree.size(*node)).sum();
+    let area = (total as f64 * scale) as f32;
+    if area < MIN_AREA {
+        return 0.0;
+    }
+    let count = (area / SAMPLE_AREA).floor().clamp(1.0, MAX_SAMPLES);
+    // Every node is smaller than a step, so none is picked twice.
+    let step = total as f64 / f64::from(count);
+    let mut next = step / 2.0;
+    let mut passed = 0;
+    for node in tiny {
+        passed += tree.size(*node);
+        if passed as f64 > next {
+            picked.push(*node);
+            next += step;
+        }
+    }
+    area / picked.len() as f32
 }
 
 /// The topmost tile at a position.
@@ -125,9 +156,9 @@ fn main_kind(tree: &Tree, mut node: NodeId) -> Kind {
     tree.kind(node)
 }
 
-/// Places `areas`, sorted in descending order, into `space`. They may add up to less than the
-/// space, in which case its bottom right remains empty.
-fn squarify(areas: impl Iterator<Item = f32>, mut space: Rect, rects: &mut Vec<Rect>) {
+/// Places `areas`, sorted in descending order, into `space`, and reduces it to what remains if they
+/// add up to less.
+fn squarify(areas: impl Iterator<Item = f32>, space: &mut Rect, rects: &mut Vec<Rect>) {
     let mut row: Vec<f32> = Vec::new();
     let mut row_sum = 0.0;
     for area in areas {
@@ -135,7 +166,7 @@ fn squarify(areas: impl Iterator<Item = f32>, mut space: Rect, rects: &mut Vec<R
         if !row.is_empty()
             && worst_ratio(&row, row_sum, side) < worst_ratio_with(&row, row_sum, area, side)
         {
-            place_row(&row, row_sum, &mut space, rects);
+            place_row(&row, row_sum, space, rects);
             row.clear();
             row_sum = 0.0;
         }
@@ -143,7 +174,7 @@ fn squarify(areas: impl Iterator<Item = f32>, mut space: Rect, rects: &mut Vec<R
         row_sum += area;
     }
     if !row.is_empty() {
-        place_row(&row, row_sum, &mut space, rects);
+        place_row(&row, row_sum, space, rects);
     }
 }
 
@@ -203,7 +234,7 @@ mod tests {
     fn squarify_matches_the_example_of_the_paper() {
         let mut rects = Vec::new();
         let areas = [6.0, 6.0, 4.0, 3.0, 2.0, 2.0, 1.0];
-        squarify(areas.into_iter(), Rect::new(0.0, 0.0, 6.0, 4.0), &mut rects);
+        squarify(areas.into_iter(), &mut Rect::new(0.0, 0.0, 6.0, 4.0), &mut rects);
         assert_eq!(rects[0], Rect::new(0.0, 0.0, 3.0, 2.0));
         assert_eq!(rects[1], Rect::new(0.0, 2.0, 3.0, 2.0));
         for (rect, area) in rects.iter().zip(areas) {
@@ -253,6 +284,36 @@ mod tests {
         assert_eq!(selectable(&tiles, &[]).len(), 3);
         assert!(!selectable(&tiles, &[]).contains(&dir));
         assert!(selectable(&tiles, &[dir]).contains(&dir));
+    }
+
+    #[test]
+    fn folders_of_tiny_files_are_filled_with_some_of_them() {
+        let names: Vec<_> = (0..20_000)
+            .map(|index| format!("{index}.{}", if index % 4 == 0 { "mov" } else { "jpg" }))
+            .collect();
+        let mut files: Vec<_> = names.iter().map(|name| (name.as_str(), 100)).collect();
+        files.push(("large.zip", 2_000_000));
+        let tree = tree("/r", &files);
+        let tiles = layout(&tree, NodeId::ROOT, 400.0, 400.0);
+
+        let leaves = &tiles[1..];
+        let area = |tiles: &mut dyn Iterator<Item = &Tile>| -> f32 {
+            tiles.map(|tile| tile.rect.area()).sum()
+        };
+        let covered = area(&mut leaves.iter());
+        assert!(covered / (398.0 * 398.0) > 0.99, "{covered}");
+        assert!(leaves.len() < 3000);
+        let mut nodes: Vec<_> = leaves.iter().map(|tile| tile.node).collect();
+        nodes.sort_by_key(|node| tree.name(*node).to_owned());
+        nodes.dedup();
+        assert_eq!(nodes.len(), leaves.len());
+
+        let of_kind = |kind| area(&mut leaves.iter().filter(|t| t.style == TileStyle::Leaf(kind)));
+        let share = of_kind(Kind::QuickTime) / (covered / 2.0);
+        assert!((0.15..0.35).contains(&share), "{share}");
+        for (index, tile) in leaves.iter().enumerate() {
+            assert!(leaves[index + 1..].iter().all(|other| overlap(&tile.rect, &other.rect) < 1.0));
+        }
     }
 
     #[test]

@@ -227,7 +227,32 @@ mod macos {
         session.draw("welcome");
         session.cx.read(|cx| assert!(app.read(cx).browser().is_none()));
 
+        show_tiny_files(&temp.path().canonicalize().unwrap().join("Tiny"));
         println!("ui test passed");
+    }
+
+    /// Files too small to be visible are represented by some of them, which work like any other.
+    fn show_tiny_files(root: &Path) {
+        write(&root.join("archive.zip"), 40_000);
+        for index in 0..5000 {
+            let extension = ["jpg", "jpg", "png", "mp4"][index % 4];
+            write(&root.join(format!("Pictures/{index}.{extension}")), 4);
+        }
+        let mut session = Session::open(root);
+        session.draw("tiny-files");
+        let bounds = {
+            let browser = session.browser();
+            session.cx.read(|cx| browser.read(cx).treemap_bounds)
+        };
+        // The end of the treemap, which only the smallest files get to.
+        session.click(bounds.bottom_right() - point(px(6.0), px(6.0)), Modifiers::default());
+        session.draw("tiny-file-selected");
+        session.browse(|browse| {
+            let selected: Vec<_> =
+                browse.tree().iter().filter(|id| browse.is_selected(*id)).collect();
+            assert_eq!(selected.len(), 1);
+            assert!(!browse.tree().is_dir(selected[0]));
+        });
     }
 
     fn select_several(session: &mut Session, root: &Path) {

@@ -98,3 +98,11 @@ folder. Traps, each of which led to wrong sizes in tests or would have:
 
 There are three, and new results overwrite the oldest. That bounds the space used without a second way
 to delete files.
+
+## 2026-12-23: Tiny files are shown by a sample
+
+Files that would cover less than 12 square pixels used to be left out, so a folder with thousands of
+photos looked empty. Now some of them, picked at equal steps of the total size, are enlarged to fill
+the space of all. Each tile is still a real file that can be selected, and the mix of colors is right,
+but the tiles are larger than their files deserve. A ⇧-click range in the treemap only selects the files
+that are shown, not those they stand for; selecting the folder selects everything.

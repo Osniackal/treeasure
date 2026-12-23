@@ -16,7 +16,9 @@ System Settings › Privacy & Security.
 
 | Input | Action |
 | --- | --- |
-| Click, ⌘-click | Select, extend the selection |
+| Click | Select |
+| ⌘-click | Add to the selection, or remove from it |
+| ⇧-click | Select everything up to here |
 | Double-click, ⌘↓ / ⌘↑ | Zoom in / out |
 | Right-click | Open, reveal in Finder, copy path, delete |
 | ⌘⌫ | Delete the selection, after confirming |
@@ -24,7 +26,9 @@ System Settings › Privacy & Security.
 | Esc | Close, deselect, zoom out |
 | ⌘O, ⌘R | Scan another folder, rescan |
 
-Clicking a kind of file below the treemap highlights it.
+The bar below the treemap shows what the current folder consists of. Point at a type to highlight it,
+or click it to keep it highlighted. If there are many types, they are grouped, and pointing at a group
+opens a second bar with its types.
 
 ## Development
 

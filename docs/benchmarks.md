@@ -21,18 +21,25 @@ All rows but the first also build the complete tree. The default is one thread p
 threads are slightly faster here, but with a warm cache threads never wait for the disk, which is
 when additional ones should pay off.
 
+Reading permissions, to recognise programs, was added later. It changed the default backend's time for
+`/System/Library` from 1.30 s to 1.33 s, which is within the noise.
+
 ## Working with the result
 
 | Operation | Project folder | `/System/Library` (481,000 entries) |
 | --- | ---: | ---: |
-| Treemap layout, 1600 × 1000 | 0.13 ms | 0.20 ms |
-| 500 largest files | 0.32 ms | 1.68 ms |
-| Cleanup suggestions | 0.09 ms | 0.51 ms |
-| Building a frame, median | 0.91 ms (6,554 tiles) | 0.92 ms (4,785 tiles) |
-| Building a frame, 99th percentile | 1.09 ms | 1.19 ms |
+| Treemap layout, 1600 × 1000 | 0.16 ms | 0.21 ms |
+| Composition of everything | 0.21 ms | 0.91 ms |
+| Composition of the largest folder | 0.18 ms (18,000 files) | 0.16 ms (24,000 files) |
+| 500 largest files | 0.36 ms | 1.67 ms |
+| Cleanup suggestions | 0.11 ms | 0.56 ms |
+| Building a frame with flat gradients, median | 0.87 ms (6,233 tiles) | 0.90 ms (4,780 tiles) |
+| **Building a frame with cushions, median** | **2.35 ms (6,252 tiles)** | **1.60 ms (4,678 tiles)** |
+| Building a frame with cushions, 99th percentile | 3.18 ms | 1.95 ms |
 
 A display with 120 Hz leaves 8.3 ms per frame. The layout is only computed when the zoom, the window
-size or the files change, and is not part of the frame times.
+size or the files change, and is not part of the frame times. The composition is
+computed when the zoom or the files change.
 
 ## Running them
 

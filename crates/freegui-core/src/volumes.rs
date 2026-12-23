@@ -20,7 +20,7 @@ impl Volume {
     }
 }
 
-/// The startup disk followed by the other mounted volumes.
+/// The startup disk followed by the other mounted volumes that could be cleaned up.
 pub fn list() -> Vec<Volume> {
     let mut volumes = Vec::new();
     let mut startup_name = "Startup disk".to_owned();
@@ -29,7 +29,9 @@ pub fn list() -> Vec<Volume> {
         // The startup disk is listed as a symlink to `/`.
         if std::fs::read_link(entry.path()).is_ok_and(|target| target == Path::new("/")) {
             startup_name = name;
-        } else if let Some((total, free)) = space(&entry.path()) {
+        } else if is_cleanable(&entry.path())
+            && let Some((total, free)) = space(&entry.path())
+        {
             volumes.push(Volume { name, path: entry.path(), total, free });
         }
     }
@@ -39,6 +41,30 @@ pub fn list() -> Vec<Volume> {
         volumes.insert(0, Volume { name: startup_name, path, total, free });
     }
     volumes
+}
+
+/// Rules out read-only volumes, such as mounted installers, and those that macOS hides from the
+/// user, such as Recovery and Time Machine snapshots.
+#[cfg(target_os = "macos")]
+fn is_cleanable(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut stats = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: the path is NUL terminated, and `stats` is only read if the call filled it.
+    let stats = unsafe {
+        if libc::statfs(path.as_ptr(), stats.as_mut_ptr()) != 0 {
+            return false;
+        }
+        stats.assume_init()
+    };
+    stats.f_flags & (libc::MNT_RDONLY | libc::MNT_DONTBROWSE) as u32 == 0
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_cleanable(_path: &Path) -> bool {
+    true
 }
 
 /// Total and available bytes of the volume holding `path`.
@@ -74,6 +100,9 @@ mod tests {
         let volumes = list();
         assert_eq!(volumes[0].path, Path::new("/"));
         assert!(volumes[0].total > volumes[0].free);
+        // Mounted at `/` itself, where the startup disk is read-only.
+        #[cfg(target_os = "macos")]
+        assert!(!is_cleanable(Path::new("/")));
         assert!((0.0..=1.0).contains(&volumes[0].used_fraction()));
     }
 }

@@ -10,8 +10,8 @@ use freegui_core::treemap::{self as layout, Tile};
 use freegui_core::{Kind, NodeId, format, volumes};
 use gpui::{
     App, Bounds, ClipboardItem, Context, Div, Entity, FocusHandle, KeyBinding, Menu, MenuItem,
-    Pixels, Point, Render, ScrollStrategy, Size, Task, UniformListScrollHandle, Window, actions,
-    anchored, deferred, div, prelude::*, px, rgb,
+    Modifiers, Pixels, Point, Render, ScrollStrategy, Size, Task, UniformListScrollHandle, Window,
+    actions, anchored, deferred, div, prelude::*, px, rgb,
 };
 
 use super::components::{ButtonStyle, button, path_label, tooltip};
@@ -141,6 +141,11 @@ impl Browser {
         self.tiles.clone()
     }
 
+    /// The treemap as last displayed.
+    pub fn current_tiles(&self) -> &[Tile] {
+        &self.tiles
+    }
+
     /// The node drawn at a position of the window.
     pub fn node_at(&self, position: Point<Pixels>) -> Option<NodeId> {
         let position = position - self.treemap_bounds.origin;
@@ -148,9 +153,19 @@ impl Browser {
         Some(tile.node)
     }
 
-    /// Selects a node on behalf of a click, extending the selection if `extend` is set.
-    pub fn click(&mut self, node: NodeId, extend: bool, cx: &mut Context<Self>) {
-        if extend {
+    /// Selects a node on behalf of a click: on its own, or with ⇧ or ⌘ in addition to others.
+    /// `order` lists the nodes displayed where the click happened, for selecting a range of them.
+    pub fn click(
+        &mut self,
+        node: NodeId,
+        modifiers: Modifiers,
+        order: impl FnOnce(&Self) -> Vec<NodeId>,
+        cx: &mut Context<Self>,
+    ) {
+        if modifiers.shift {
+            let order = order(self);
+            self.browse.select_range(node, &order);
+        } else if modifiers.platform {
             self.browse.toggle_selected(node);
         } else {
             self.browse.select(node);

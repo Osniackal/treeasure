@@ -109,6 +109,15 @@ pub fn hit(tiles: &[Tile], x: f32, y: f32) -> Option<&Tile> {
     tiles.iter().rev().find(|tile| tile.rect.contains(x, y))
 }
 
+/// The nodes of a selection in the treemap, in the order they are laid out in, which keeps
+/// neighbours together. Folders that show their content are left out unless they are in `picked`:
+/// selecting the files on both sides of a folder's edge must not select all of the folder.
+pub fn selectable(tiles: &[Tile], picked: &[NodeId]) -> Vec<NodeId> {
+    let is_leaf = |tile: &&Tile| matches!(tile.style, TileStyle::Leaf(_));
+    let selectable = tiles.iter().filter(|tile| is_leaf(tile) || picked.contains(&tile.node));
+    selectable.map(|tile| tile.node).collect()
+}
+
 fn main_kind(tree: &Tree, mut node: NodeId) -> Kind {
     while let Some(largest) = tree.children(node).first() {
         node = *largest;
@@ -234,6 +243,16 @@ mod tests {
             folder.node
         );
         assert!(hit(&tiles, -1.0, 5.0).is_none());
+    }
+
+    #[test]
+    fn enclosing_folders_are_only_selectable_when_picked() {
+        let tree = tree("/r", &[("dir/film.mov", 900), ("dir/song.mp3", 50), ("x", 50)]);
+        let tiles = layout(&tree, NodeId::ROOT, 800.0, 600.0);
+        let dir = tree.child_named(NodeId::ROOT, "dir").unwrap();
+        assert_eq!(selectable(&tiles, &[]).len(), 3);
+        assert!(!selectable(&tiles, &[]).contains(&dir));
+        assert!(selectable(&tiles, &[dir]).contains(&dir));
     }
 
     #[test]

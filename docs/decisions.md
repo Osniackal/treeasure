@@ -42,3 +42,10 @@ allow controlling Finder. The downside is that Finder may not offer "Put Back" f
 
 AppKit only works on the main thread, but the default harness runs tests on others. `tests/ui.rs`
 therefore has its own `main`. It renders off-screen and needs no screen recording permission.
+
+## 2026-12-23: Ranges in the treemap leave out enclosing folders
+
+⇧-click in a list selects everything between two rows, including folders, as Finder does. In the
+treemap, a range goes by layout order, which keeps neighbours together, and only includes files (and
+folders too small to show their content). Otherwise, picking two files on both sides of a folder's
+edge would select the whole folder, one keystroke away from deleting it.

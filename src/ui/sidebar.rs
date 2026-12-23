@@ -28,6 +28,16 @@ impl Tab {
     ];
 }
 
+/// The nodes of the current list in the order they are displayed in.
+fn listed(browser: &Browser) -> Vec<NodeId> {
+    let browse = &browser.browse;
+    match browser.tab {
+        Tab::Folders => browse.rows().iter().map(|row| row.node).collect(),
+        Tab::LargestFiles => browse.largest().to_vec(),
+        Tab::Cleanup => browse.suggestions().iter().flat_map(|group| group.nodes.clone()).collect(),
+    }
+}
+
 /// A line of the cleanup list. All lines of a list have to be equally high.
 #[derive(Clone, Copy)]
 enum CleanupLine {
@@ -269,10 +279,12 @@ fn selectable(
         .when(selected, |row| row.bg(rgb(theme::SELECTED)))
         .when(!selected, |row| row.hover(|style| style.bg(rgb(theme::RAISED))))
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-            if event.click_count() == 2 {
+            let modifiers = event.modifiers();
+            // Quick clicks that change the selection are not meant to zoom.
+            if event.click_count() == 2 && !modifiers.modified() {
                 this.zoom_to(node, cx);
             } else {
-                this.click(node, event.modifiers().platform, cx);
+                this.click(node, modifiers, listed, cx);
             }
         }))
         .on_mouse_down(

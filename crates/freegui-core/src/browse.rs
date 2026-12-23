@@ -36,8 +36,13 @@ pub struct Browse {
     unreadable: Vec<PathBuf>,
     zoom: NodeId,
     selection: BTreeSet<NodeId>,
+    selected_size: u64,
     /// The node that keyboard navigation starts from.
     cursor: Option<NodeId>,
+    /// Where ranges start.
+    anchor: Option<NodeId>,
+    /// The nodes added by the last range, which the next one from the same anchor replaces.
+    range: Vec<NodeId>,
     expanded: HashSet<NodeId>,
     rows: Vec<Row>,
     kinds: Vec<(Kind, u64)>,
@@ -55,7 +60,10 @@ impl Browse {
             unreadable: scan.unreadable,
             zoom: NodeId::ROOT,
             selection: BTreeSet::new(),
+            selected_size: 0,
             cursor: None,
+            anchor: None,
+            range: Vec::new(),
             expanded: HashSet::from([NodeId::ROOT]),
             rows: Vec::new(),
             kinds: Vec::new(),
@@ -158,18 +166,28 @@ impl Browse {
     }
 
     pub fn selected_size(&self) -> u64 {
+        self.selected_size
+    }
+
+    /// To be called after every change to the selection. The size is kept because adding it up
+    /// for every frame would be noticeable with many selected items.
+    fn update_selected_size(&mut self) {
         let outermost = self.tree.outermost(self.selection.iter().copied());
-        outermost.iter().map(|id| self.tree.size(*id)).sum()
+        self.selected_size = outermost.iter().map(|id| self.tree.size(*id)).sum();
     }
 
     pub fn clear_selection(&mut self) {
         self.selection.clear();
         self.cursor = None;
+        self.start_range(None);
+        self.update_selected_size();
     }
 
     pub fn select(&mut self, node: NodeId) {
         self.selection = BTreeSet::from([node]);
         self.cursor = Some(node);
+        self.start_range(Some(node));
+        self.update_selected_size();
     }
 
     pub fn toggle_selected(&mut self, node: NodeId) {
@@ -177,6 +195,36 @@ impl Browse {
             self.selection.insert(node);
         }
         self.cursor = Some(node);
+        self.start_range(Some(node));
+        self.update_selected_size();
+    }
+
+    fn start_range(&mut self, anchor: Option<NodeId>) {
+        self.anchor = anchor;
+        self.range.clear();
+    }
+
+    pub fn anchor(&self) -> Option<NodeId> {
+        self.anchor
+    }
+
+    /// Selects everything from the last individually selected node to `node`, going by the order
+    /// in which `nodes` are displayed. As in Finder, this replaces the previous range from there,
+    /// but keeps other selected nodes. Without a displayed node to start from, only `node` is
+    /// selected.
+    pub fn select_range(&mut self, node: NodeId, nodes: &[NodeId]) {
+        let position = |wanted| nodes.iter().position(|node| *node == wanted);
+        let (Some(from), Some(to)) = (self.anchor.and_then(position), position(node)) else {
+            self.select(node);
+            return;
+        };
+        for previous in self.range.drain(..) {
+            self.selection.remove(&previous);
+        }
+        self.range.extend_from_slice(&nodes[from.min(to)..=from.max(to)]);
+        self.selection.extend(&self.range);
+        self.cursor = Some(node);
+        self.update_selected_size();
     }
 
     /// Selects all nodes, or deselects them if they all are selected already.
@@ -188,6 +236,8 @@ impl Browse {
         } else {
             self.selection.extend(nodes);
         }
+        self.range.clear();
+        self.update_selected_size();
     }
 
     pub fn is_expanded(&self, node: NodeId) -> bool {
@@ -290,6 +340,9 @@ impl Browse {
         self.selection.retain(|node| !tree.is_removed(*node));
         self.expanded.retain(|node| !tree.is_removed(*node));
         self.cursor = self.cursor.filter(|node| !tree.is_removed(*node));
+        let anchor = self.anchor.filter(|node| !tree.is_removed(*node));
+        self.start_range(anchor);
+        self.update_selected_size();
         self.analyse();
         removed
     }
@@ -404,6 +457,32 @@ mod tests {
         assert_ne!(browse.revision(), revision);
         assert!(!row_names(&browse).contains(&"old"));
         assert_eq!(browse.tree().size(NodeId::ROOT), 1050);
+    }
+
+    #[test]
+    fn ranges_start_at_the_last_individual_click() {
+        let mut browse = browse();
+        let documents = find(&browse, "Documents");
+        browse.set_expanded(documents, true);
+        let rows: Vec<_> = browse.rows().iter().map(|row| row.node).collect();
+        let selected =
+            |browse: &Browse| rows.iter().map(|node| browse.is_selected(*node)).collect::<Vec<_>>();
+        let [_, film, _, old, pdf, trash] = rows[..] else { panic!("{:?}", row_names(&browse)) };
+
+        browse.select(film);
+        browse.toggle_selected(old);
+        browse.select_range(trash, &rows);
+        assert_eq!(selected(&browse), [false, true, false, true, true, true]);
+        assert_eq!(browse.selected_size(), 900 + 300 + 100 + 50);
+        // The other direction replaces the range, but not what was selected before.
+        browse.select_range(documents, &rows);
+        assert_eq!(selected(&browse), [false, true, true, true, false, false]);
+        // What is inside of a selected folder does not count twice.
+        assert_eq!(browse.selected_size(), 900 + 400);
+
+        // The start is not displayed.
+        browse.select_range(pdf, &[pdf, trash]);
+        assert_eq!(selected(&browse), [false, false, false, false, true, false]);
     }
 
     #[test]

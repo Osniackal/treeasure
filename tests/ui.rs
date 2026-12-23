@@ -23,8 +23,8 @@ mod macos {
     use freegui_core::NodeId;
     use freegui_core::browse::Browse;
     use gpui::{
-        AppContext, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, Pixels, Point,
-        VisualTestAppContext, WindowHandle, point, px, size,
+        AppContext, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+        Pixels, Point, VisualTestAppContext, WindowHandle, point, px, size,
     };
 
     struct Session {
@@ -98,6 +98,16 @@ mod macos {
             })
         }
 
+        fn browser_update(&mut self, update: impl FnOnce(&mut Browser)) {
+            let browser = self.browser();
+            self.cx.update(|cx| {
+                browser.update(cx, |browser, cx| {
+                    update(browser);
+                    cx.notify();
+                })
+            });
+        }
+
         fn click(&mut self, position: Point<Pixels>, modifiers: Modifiers) {
             self.cx.simulate_click(self.window.into(), position, modifiers);
         }
@@ -105,6 +115,15 @@ mod macos {
         fn mouse_down(&mut self, position: Point<Pixels>, button: MouseButton, click_count: usize) {
             let event = MouseDownEvent { position, button, click_count, ..Default::default() };
             self.cx.simulate_event(self.window.into(), event);
+        }
+
+        fn hover(&mut self, position: Point<Pixels>) {
+            let event = MouseMoveEvent { position, ..Default::default() };
+            self.cx.simulate_event(self.window.into(), event);
+        }
+
+        fn is_selected(&self, path: &Path) -> bool {
+            self.browse(|browse| browse.is_selected(browse.tree().find(path).unwrap()))
         }
 
         fn show_tab(&mut self, tab: Tab) {
@@ -161,6 +180,8 @@ mod macos {
         session.draw("context-menu");
         session.keys("escape");
 
+        select_several(&mut session, &root);
+
         // Backing out of the dialog deletes nothing.
         session.click(position, Modifiers::default());
         let second = session.tile(&root.join("notes.pdf"));
@@ -200,6 +221,46 @@ mod macos {
         session.cx.read(|cx| assert!(app.read(cx).browser().is_none()));
 
         println!("ui test passed");
+    }
+
+    fn select_several(session: &mut Session, root: &Path) {
+        let shift = Modifiers { shift: true, ..Modifiers::default() };
+        let command = Modifiers { platform: true, ..Modifiers::default() };
+
+        // In the outline: the root, followed by its content.
+        let row = |index: usize| point(px(150.0), px(107.0 + 26.0 * index as f32));
+        let selected = |session: &Session| -> Vec<bool> {
+            session.browse(|browse| {
+                browse.rows().iter().map(|row| browse.is_selected(row.node)).collect()
+            })
+        };
+        session.browser_update(|browser| {
+            let folders: Vec<_> = browser.browse.rows()[1..].iter().map(|row| row.node).collect();
+            for folder in folders {
+                browser.browse.set_expanded(folder, false);
+            }
+        });
+        session.draw("outline");
+        session.click(row(1), Modifiers::default());
+        session.click(row(3), shift);
+        session.click(row(6), command);
+        session.draw("selected-rows");
+        assert_eq!(selected(session), [false, true, true, true, false, false, true]);
+        session.click(row(2), command);
+        assert_eq!(selected(session), [false, true, false, true, false, false, true]);
+
+        // In the treemap, where the folder around the files is not part of the range.
+        let [beach, city, interview] = ["Holiday/beach.mov", "Holiday/city.mov", "interview.mp4"]
+            .map(|name| root.join("Movies").join(name));
+        let position = session.tile(&beach);
+        session.click(position, Modifiers::default());
+        let position = session.tile(&interview);
+        session.click(position, shift);
+        session.hover(position);
+        session.draw("selected-tiles");
+        assert!([&beach, &city, &interview].iter().all(|path| session.is_selected(path)));
+        assert_eq!(session.browse(|browse| browse.selection().len()), 3);
+        session.keys("escape");
     }
 
     /// Position of the button in the dialog for two items.

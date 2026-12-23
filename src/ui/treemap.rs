@@ -1,7 +1,7 @@
 //! Draws the treemap and turns mouse input on it into actions.
 
 use freegui_core::format;
-use freegui_core::treemap::{HEADER_HEIGHT, Rect, Tile, TileStyle};
+use freegui_core::treemap::{HEADER_HEIGHT, Rect, Tile, TileStyle, selectable};
 use gpui::{
     App, Background, BorderStyle, Bounds, Context, Hsla, MouseButton, MouseDownEvent,
     MouseMoveEvent, Pixels, Point, SharedString, TextAlign, Window, canvas, div, fill,
@@ -44,10 +44,17 @@ pub fn render(cx: &mut Context<Browser>) -> impl IntoElement + use<> {
                 let Some(node) = this.node_at(event.position) else {
                     return;
                 };
-                if event.click_count == 2 {
+                let modifiers = event.modifiers;
+                // Quick clicks that change the selection are not meant to zoom.
+                if event.click_count == 2 && !modifiers.modified() {
                     this.zoom_towards(node, cx);
-                } else if event.click_count == 1 {
-                    this.click(node, event.modifiers.platform, cx);
+                } else if event.click_count == 1 || modifiers.modified() {
+                    let order = |this: &Browser| {
+                        let picked: Vec<_> =
+                            this.browse.anchor().into_iter().chain([node]).collect();
+                        selectable(this.current_tiles(), &picked)
+                    };
+                    this.click(node, modifiers, order, cx);
                     this.show_in_outline(node);
                 }
             }),

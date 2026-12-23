@@ -20,8 +20,9 @@ mod macos {
     use freegui::app::{self, FreeGui};
     use freegui::ui::browser::Browser;
     use freegui::ui::sidebar::Tab;
-    use freegui_core::NodeId;
     use freegui_core::browse::Browse;
+    use freegui_core::composition::Filter;
+    use freegui_core::{Group, NodeId};
     use gpui::{
         AppContext, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
         Pixels, Point, VisualTestAppContext, WindowHandle, point, px, size,
@@ -122,6 +123,11 @@ mod macos {
             self.cx.simulate_event(self.window.into(), event);
         }
 
+        fn highlighted(&self) -> Option<Filter> {
+            let browser = self.browser();
+            self.cx.read(|cx| browser.read(cx).highlight.filter())
+        }
+
         fn is_selected(&self, path: &Path) -> bool {
             self.browse(|browse| browse.is_selected(browse.tree().find(path).unwrap()))
         }
@@ -181,6 +187,7 @@ mod macos {
         session.keys("escape");
 
         select_several(&mut session, &root);
+        look_into_composition(&mut session);
 
         // Backing out of the dialog deletes nothing.
         session.click(position, Modifiers::default());
@@ -262,6 +269,26 @@ mod macos {
         assert_eq!(session.browse(|browse| browse.selection().len()), 3);
         session.keys("escape");
     }
+
+    fn look_into_composition(session: &mut Session) {
+        // The largest group, video, is at the left. Its own bar opens above.
+        let overview = point(px(500.0), px(BAR_Y));
+        session.hover(overview);
+        session.draw("group");
+        assert_eq!(session.highlighted(), Some(Filter::Group(Group::Video)));
+        session.hover(point(overview.x, px(DETAILS_Y)));
+        session.draw("group-details");
+        assert!(
+            matches!(session.highlighted(), Some(Filter::Kind(kind)) if kind.group() == Group::Video)
+        );
+        session.hover(point(px(800.0), px(300.0)));
+        session.draw("group-closed");
+        assert_eq!(session.highlighted(), None);
+    }
+
+    /// Vertical positions of the bars that show the composition.
+    const BAR_Y: f32 = 704.0;
+    const DETAILS_Y: f32 = 670.0;
 
     /// Position of the button in the dialog for two items.
     const DELETE_PERMANENTLY: (f32, f32) = (680.0, 480.0);

@@ -69,3 +69,9 @@ Kinds are fine-grained, and each belongs to a group with a color of its own; kin
 Both come from one table in `kind.rs`. Most programs on macOS have no extension, so the scan also
 reads whether a file is executable. Volumes without permissions, like exFAT, may report that for
 every file, which then makes files without an extension count as programs.
+
+## 2026-12-23: Details of a group on top of the treemap
+
+The bar of a group appears while pointing at the group. It covers the bottom of the treemap instead
+of taking space from it, because that would lay out the treemap again and move everything on each
+hover. It touches the bar below so that the pointer can get there without leaving both.

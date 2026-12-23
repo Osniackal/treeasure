@@ -2,6 +2,7 @@
 
 pub mod browse;
 pub mod cleanup;
+pub mod composition;
 pub mod delete;
 pub mod format;
 pub mod kind;

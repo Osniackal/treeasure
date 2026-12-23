@@ -7,7 +7,7 @@ use freegui_core::browse::{Browse, DeletePlan};
 use freegui_core::delete::{self, Method, Outcome};
 use freegui_core::progress::DeleteProgress;
 use freegui_core::treemap::{self as layout, Tile};
-use freegui_core::{Kind, NodeId, format, volumes};
+use freegui_core::{NodeId, format, volumes};
 use gpui::{
     App, Bounds, ClipboardItem, Context, Div, Entity, FocusHandle, KeyBinding, Menu, MenuItem,
     Modifiers, Pixels, Point, Render, ScrollStrategy, Size, Task, UniformListScrollHandle, Window,
@@ -15,8 +15,9 @@ use gpui::{
 };
 
 use super::components::{ButtonStyle, button, path_label, tooltip};
+use super::composition::Highlight;
 use super::sidebar::Tab;
-use super::{dialog, sidebar, theme, treemap};
+use super::{composition, dialog, sidebar, theme, treemap};
 use crate::app::{FreeGui, redraw_regularly};
 
 actions!(
@@ -93,8 +94,7 @@ pub struct Message {
 pub struct Browser {
     pub browse: Browse,
     pub tab: Tab,
-    /// When set, files of other kinds are dimmed.
-    pub highlighted_kind: Option<Kind>,
+    pub highlight: Highlight,
     /// The node under the pointer in the treemap.
     pub hovered: Option<NodeId>,
     /// Where the pointer last was in the treemap.
@@ -115,7 +115,7 @@ impl Browser {
         Self {
             browse,
             tab: Tab::Folders,
-            highlighted_kind: None,
+            highlight: Highlight::default(),
             hovered: None,
             pointer: Point::default(),
             list_scroll: UniformListScrollHandle::new(),
@@ -193,19 +193,23 @@ impl Browser {
 
     pub fn zoom_to(&mut self, node: NodeId, cx: &mut Context<Self>) {
         self.browse.zoom_to(node);
-        self.hovered = None;
-        cx.notify();
+        self.content_changed(cx);
     }
 
     pub fn zoom_towards(&mut self, node: NodeId, cx: &mut Context<Self>) {
         self.browse.zoom_towards(node);
-        self.hovered = None;
-        cx.notify();
+        self.content_changed(cx);
     }
 
     pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
         self.browse.zoom_out();
+        self.content_changed(cx);
+    }
+
+    /// Forgets what the pointer was over, as something else is there now.
+    fn content_changed(&mut self, cx: &mut Context<Self>) {
         self.hovered = None;
+        self.highlight.reset(self.browse.composition());
         cx.notify();
     }
 
@@ -320,14 +324,13 @@ impl Browser {
             }
         });
         self.job = None;
-        self.hovered = None;
-        cx.notify();
+        self.content_changed(cx);
     }
 
     fn dismiss(&mut self, cx: &mut Context<Self>) {
         if self.context_menu.take().is_none() && self.plan.take().is_none() {
             if self.browse.selection().is_empty() {
-                self.browse.zoom_out();
+                self.zoom_out(cx);
             } else {
                 self.browse.clear_selection();
             }
@@ -411,33 +414,6 @@ impl Browser {
                     .children(items),
             ),
         )
-    }
-
-    /// Kinds of files with their share, which double as a filter of the treemap.
-    fn render_legend(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let chips = self.browse.kinds().iter().map(|(kind, size)| {
-            let kind = *kind;
-            let active = self.highlighted_kind == Some(kind);
-            div()
-                .id(kind.label())
-                .px_2()
-                .py_0p5()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .rounded_md()
-                .cursor_pointer()
-                .when(active, |chip| chip.bg(rgb(theme::SELECTED)))
-                .hover(|style| style.bg(rgb(theme::RAISED)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.highlighted_kind = (!active).then_some(kind);
-                    cx.notify();
-                }))
-                .child(div().size(px(10.0)).rounded_sm().bg(theme::kind(kind)))
-                .child(kind.label())
-                .child(div().text_color(rgb(theme::MUTED)).child(format::bytes(*size)))
-        });
-        div().flex_none().p_1().flex().flex_wrap().text_xs().children(chips)
     }
 
     fn render_status(&self) -> impl IntoElement + use<> {
@@ -664,7 +640,7 @@ impl Render for Browser {
                         .flex()
                         .flex_col()
                         .child(div().flex_1().min_h_0().p_1().child(treemap::render(cx)))
-                        .child(self.render_legend(cx)),
+                        .child(composition::render(self, cx)),
                 ),
             )
             .child(self.render_status())

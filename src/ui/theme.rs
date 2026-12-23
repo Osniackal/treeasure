@@ -2,6 +2,7 @@
 
 use std::sync::LazyLock;
 
+use freegui_core::composition::Filter;
 use freegui_core::{Group, Kind};
 use gpui::{Hsla, hsla};
 
@@ -61,6 +62,13 @@ static KIND_COLORS: LazyLock<[Hsla; Kind::COUNT]> = LazyLock::new(|| {
 /// Kinds of the same group have different shades of the same color.
 pub fn kind(kind: Kind) -> Hsla {
     KIND_COLORS[kind as usize]
+}
+
+pub fn filter(filter: Filter) -> Hsla {
+    match filter {
+        Filter::Group(group) => shade_of(group, 0.5),
+        Filter::Kind(own) => kind(own),
+    }
 }
 
 /// Scales the lightness of a color, for the shading of tiles.

@@ -21,6 +21,14 @@ fn bench(criterion: &mut Criterion) {
     group.bench_function("treemap 1600x1000", |bencher| {
         bencher.iter(|| treemap::layout(&tree, NodeId::ROOT, 1600.0, 1000.0));
     });
+    let folder = tree.children(NodeId::ROOT)[0];
+    println!("{} of the files are in the largest folder", tree.files(folder));
+    group.bench_function("composition of everything", |bencher| {
+        bencher.iter(|| tree.size_by_kind(NodeId::ROOT));
+    });
+    group.bench_function("composition of the largest folder", |bencher| {
+        bencher.iter(|| tree.size_by_kind(folder));
+    });
     group.bench_function("largest files", |bencher| bencher.iter(|| tree.largest_files(500)));
     group.bench_function("cleanup suggestions", |bencher| {
         bencher.iter(|| cleanup::suggest(&tree, root));

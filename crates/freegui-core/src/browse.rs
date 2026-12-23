@@ -4,8 +4,8 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::cleanup::{self, Suggestion};
+use crate::composition::Composition;
 use crate::delete::{Outcome, Target, is_in_trash, is_protected};
-use crate::kind::Kind;
 use crate::scan::Scan;
 use crate::tree::{NodeId, Tree};
 
@@ -45,7 +45,7 @@ pub struct Browse {
     range: Vec<NodeId>,
     expanded: HashSet<NodeId>,
     rows: Vec<Row>,
-    kinds: Vec<(Kind, u64)>,
+    composition: Composition,
     largest: Vec<NodeId>,
     suggestions: Vec<Suggestion>,
     revision: u64,
@@ -66,7 +66,7 @@ impl Browse {
             range: Vec::new(),
             expanded: HashSet::from([NodeId::ROOT]),
             rows: Vec::new(),
-            kinds: Vec::new(),
+            composition: Composition::default(),
             largest: Vec::new(),
             suggestions: Vec::new(),
             revision: 0,
@@ -76,12 +76,15 @@ impl Browse {
     }
 
     fn analyse(&mut self) {
-        self.kinds = self.tree.size_by_kind(NodeId::ROOT);
-        self.kinds.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
+        self.update_composition();
         self.largest = self.tree.largest_files(LARGEST_FILES);
         self.suggestions = cleanup::suggest(&self.tree, &self.home);
         self.update_rows();
         self.revision += 1;
+    }
+
+    fn update_composition(&mut self) {
+        self.composition = Composition::new(self.tree.size_by_kind(self.zoom));
     }
 
     fn update_rows(&mut self) {
@@ -108,8 +111,9 @@ impl Browse {
         &self.unreadable
     }
 
-    pub fn kinds(&self) -> &[(Kind, u64)] {
-        &self.kinds
+    /// What the current folder consists of.
+    pub fn composition(&self) -> &Composition {
+        &self.composition
     }
 
     pub fn largest(&self) -> &[NodeId] {
@@ -136,7 +140,7 @@ impl Browse {
     /// Zooms to a folder, or to the folder holding a file.
     pub fn zoom_to(&mut self, node: NodeId) {
         let is_dir = self.tree.is_dir(node);
-        self.zoom = if is_dir { node } else { self.tree.parent(node).unwrap_or(NodeId::ROOT) };
+        self.set_zoom(if is_dir { node } else { self.tree.parent(node).unwrap_or(NodeId::ROOT) });
     }
 
     /// Zooms one level closer to `node`, which lies somewhere below the current folder.
@@ -146,12 +150,19 @@ impl Browse {
         if let Some(next) = current.and_then(|current| lineage.get(current + 1))
             && self.tree.is_dir(*next)
         {
-            self.zoom = *next;
+            self.set_zoom(*next);
         }
     }
 
     pub fn zoom_out(&mut self) {
-        self.zoom = self.tree.parent(self.zoom).unwrap_or(NodeId::ROOT);
+        self.set_zoom(self.tree.parent(self.zoom).unwrap_or(NodeId::ROOT));
+    }
+
+    fn set_zoom(&mut self, folder: NodeId) {
+        if self.zoom != folder {
+            self.zoom = folder;
+            self.update_composition();
+        }
     }
 
     pub fn cursor(&self) -> Option<NodeId> {
@@ -334,8 +345,9 @@ impl Browse {
                 self.tree.remove(*node);
             }
         }
+        // The composition is updated by the analysis below.
         while self.tree.is_removed(self.zoom) {
-            self.zoom_out();
+            self.zoom = self.tree.parent(self.zoom).unwrap_or(NodeId::ROOT);
         }
         let tree = &self.tree;
         self.selection.retain(|node| !tree.is_removed(*node));
@@ -484,6 +496,20 @@ mod tests {
         // The start is not displayed.
         browse.select_range(pdf, &[pdf, trash]);
         assert_eq!(selected(&browse), [false, false, false, false, true, false]);
+    }
+
+    #[test]
+    fn composition_follows_the_zoom_and_deletions() {
+        let mut browse = browse();
+        assert_eq!(browse.composition().total(), 1350);
+        let documents = find(&browse, "Documents");
+        browse.zoom_to(documents);
+        assert_eq!(browse.composition().total(), 400);
+        let old = find(&browse, "Documents/old");
+        browse.apply_outcomes(&[old], &[Outcome::Deleted]);
+        assert_eq!(browse.composition().total(), 100);
+        browse.zoom_out();
+        assert_eq!(browse.composition().total(), 1050);
     }
 
     #[test]

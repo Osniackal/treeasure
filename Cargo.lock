@@ -1451,6 +1451,7 @@ dependencies = [
  "freegui-core",
  "gpui",
  "gpui_platform",
+ "image",
  "tempfile",
 ]
 

@@ -3,14 +3,14 @@
 use freegui_core::format;
 use freegui_core::treemap::{HEADER_HEIGHT, Rect, Tile, TileStyle, selectable};
 use gpui::{
-    App, Background, BorderStyle, Bounds, Context, Hsla, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, SharedString, TextAlign, Window, anchored, canvas, deferred,
-    div, fill, linear_color_stop, linear_gradient, outline, point, prelude::*, px, rgb, size,
+    App, BorderStyle, Bounds, Context, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    Point, SharedString, TextAlign, Window, anchored, canvas, deferred, div, fill, outline, point,
+    prelude::*, px, rgb, size,
 };
 
 use super::browser::Browser;
 use super::components::NodeTooltip;
-use super::theme;
+use super::{cushion, theme};
 
 const FONT_SIZE: Pixels = px(11.0);
 const LINE_HEIGHT: Pixels = px(14.0);
@@ -18,7 +18,7 @@ const LINE_HEIGHT: Pixels = px(14.0);
 const CHARACTER_WIDTH: f32 = 6.2;
 const MIN_LABEL_SIZE: (f32, f32) = (44.0, 18.0);
 /// Smaller tiles get a flat color, as shading would not be noticeable.
-const MIN_SHADED_SIDE: f32 = 6.0;
+const MIN_SHADED_SIDE: f32 = 4.0;
 /// Keeps the tooltip clear of the pointer.
 const TOOLTIP_OFFSET: (f32, f32) = (12.0, 18.0);
 
@@ -110,13 +110,19 @@ fn paint(
         let browser = browser.read(cx);
         let tree = browser.browse.tree();
         for tile in tiles {
-            let (background, label) = appearance(tile, browser);
+            let Appearance { color, shaded, dimmed, label } = appearance(tile, browser);
             // A gap of one pixel separates neighbours.
             let mut rect = tile.rect;
             rect.width = (rect.width - 1.0).max(1.0);
             rect.height = (rect.height - 1.0).max(1.0);
             let bounds = to_bounds(rect, origin);
-            window.paint_quad(fill(bounds, background));
+            window.paint_quad(fill(bounds, color));
+            if shaded {
+                cushion::paint(bounds, window);
+            }
+            if dimmed {
+                window.paint_quad(fill(bounds, Hsla::from(rgb(theme::BACKGROUND)).opacity(0.75)));
+            }
 
             if let Some((color, with_size)) = label {
                 labels.push((tile.node, bounds, color, with_size));
@@ -145,35 +151,35 @@ fn paint(
     }
 }
 
-/// Background of a tile, and if it is large enough for a label, its color and whether it may
-/// include the size.
-fn appearance(tile: &Tile, browser: &Browser) -> (Background, Option<(Hsla, bool)>) {
+struct Appearance {
+    color: Hsla,
+    /// Whether it looks like a cushion instead of flat.
+    shaded: bool,
+    /// Whether it stands back because other types are highlighted.
+    dimmed: bool,
+    /// If there is room for a label, its color and whether it may include the size.
+    label: Option<(Hsla, bool)>,
+}
+
+fn appearance(tile: &Tile, browser: &Browser) -> Appearance {
     let Rect { width, height, .. } = tile.rect;
     match tile.style {
         TileStyle::Folder { header } => {
             let color = theme::shade(rgb(theme::FOLDER), 1.0 + 0.12 * f32::from(tile.depth.min(6)));
             debug_assert!(!header || height >= HEADER_HEIGHT);
-            (color.into(), header.then(|| (rgb(theme::MUTED).into(), true)))
+            let label = header.then(|| (rgb(theme::MUTED).into(), true));
+            Appearance { color, shaded: false, dimmed: false, label }
         }
         TileStyle::Leaf(kind) => {
             let mut color: Hsla = theme::kind(kind).into();
             let dimmed = browser.highlighted_kind.is_some_and(|highlighted| highlighted != kind);
             if dimmed {
-                color.s *= 0.25;
-                color.l *= 0.35;
+                color.s *= 0.4;
             }
-            let background = if width.min(height) >= MIN_SHADED_SIDE {
-                linear_gradient(
-                    160.0,
-                    linear_color_stop(theme::shade(color, 1.12), 0.0),
-                    linear_color_stop(theme::shade(color, 0.72), 1.0),
-                )
-            } else {
-                theme::shade(color, 0.9).into()
-            };
+            let shaded = width.min(height) >= MIN_SHADED_SIDE;
             let fits = width >= MIN_LABEL_SIZE.0 && height >= MIN_LABEL_SIZE.1;
             let text = if dimmed { rgb(theme::MUTED).into() } else { gpui::black().opacity(0.85) };
-            (background, fits.then_some((text, true)))
+            Appearance { color, shaded, dimmed, label: fits.then_some((text, true)) }
         }
     }
 }

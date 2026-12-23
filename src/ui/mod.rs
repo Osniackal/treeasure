@@ -2,6 +2,7 @@
 
 pub mod browser;
 pub mod components;
+mod cushion;
 pub mod dialog;
 pub mod scanning;
 pub mod sidebar;

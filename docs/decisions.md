@@ -54,3 +54,11 @@ edge would select the whole folder, one keystroke away from deleting it.
 
 GPUI's tooltips belong to elements, but the treemap is a single one, and an element per tile would be
 slow. Its tooltip is drawn by the browser and follows the pointer.
+
+## 2026-12-23: Cushion shading with one stretched image
+
+Tiles of the same color need visible edges. Linear gradients, which are all that GPUI offers for
+backgrounds, do not achieve that. Computing cushion shading per pixel would be redone on each
+highlight or zoom. Instead, one small translucent image of the shine and shadow is stretched over
+every tile by the GPU. Trap: its outermost pixels must not be drawn, as the GPU blends them with
+whatever is next to the image in the texture atlas.

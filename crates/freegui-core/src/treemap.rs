@@ -13,7 +13,8 @@ const SAMPLE_AREA: f32 = 48.0;
 const MAX_SAMPLES: f32 = 4000.0;
 /// Folders thinner than this are drawn as one tile.
 const MIN_FOLDER_SIDE: f32 = 8.0;
-const PADDING: f32 = 1.0;
+/// A folder with at least this share of the enclosing one is named in its header.
+const CONTINUATION_SHARE: f64 = 0.9;
 
 pub const HEADER_HEIGHT: f32 = 16.0;
 const MIN_HEADER_FOLDER: (f32, f32) = (56.0, 44.0);
@@ -39,13 +40,9 @@ impl Rect {
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
     }
 
-    fn inset(&self, by: f32) -> Rect {
-        Rect::new(
-            self.x + by,
-            self.y + by,
-            (self.width - 2.0 * by).max(0.0),
-            (self.height - 2.0 * by).max(0.0),
-        )
+    /// What remains below a strip of the given height at the top.
+    pub fn below(&self, height: f32) -> Rect {
+        Rect::new(self.x, self.y + height, self.width, (self.height - height).max(0.0))
     }
 }
 
@@ -69,13 +66,16 @@ pub struct Tile {
 /// Lays out `root` in a `width` by `height` area. Folders come before their content, so drawing
 /// the tiles in order gives the right result.
 ///
+/// The content of a folder covers it completely, except for its header. Folders that take up most of
+/// the enclosing one share its header, see [`header_path`].
+///
 /// Files too small to be visible are represented by some of them, enlarged to fill the space of all.
 pub fn layout(tree: &Tree, root: NodeId, width: f32, height: f32) -> Vec<Tile> {
     let mut tiles = Vec::new();
-    let mut pending = vec![(root, Rect::new(0.0, 0.0, width, height), 0u16)];
+    let mut pending = vec![(root, Rect::new(0.0, 0.0, width, height), 0u16, false)];
     let mut rects = Vec::new();
     let mut samples = Vec::new();
-    while let Some((node, rect, depth)) = pending.pop() {
+    while let Some((node, rect, depth, shares_header)) = pending.pop() {
         let splits = tree.is_dir(node)
             && !tree.children(node).is_empty()
             && rect.width.min(rect.height) >= MIN_FOLDER_SIDE;
@@ -84,32 +84,51 @@ pub fn layout(tree: &Tree, root: NodeId, width: f32, height: f32) -> Vec<Tile> {
             continue;
         }
 
-        let header =
-            depth > 0 && rect.width >= MIN_HEADER_FOLDER.0 && rect.height >= MIN_HEADER_FOLDER.1;
+        let header = depth > 0
+            && !shares_header
+            && rect.width >= MIN_HEADER_FOLDER.0
+            && rect.height >= MIN_HEADER_FOLDER.1;
         tiles.push(Tile { node, rect, depth, style: TileStyle::Folder { header } });
 
-        let mut inner = rect.inset(PADDING);
-        if header {
-            inner.y += HEADER_HEIGHT;
-            inner.height -= HEADER_HEIGHT;
-        }
+        let inner = if header { rect.below(HEADER_HEIGHT) } else { rect };
         let children = tree.children(node);
         let scale = f64::from(inner.area()) / tree.size(node).max(1) as f64;
         let area = |child: &NodeId| (tree.size(*child) as f64 * scale) as f32;
         let (visible, tiny) =
             children.split_at(children.partition_point(|child| area(child) >= MIN_AREA));
-        rects.clear();
-        let mut space = inner;
-        squarify(visible.iter().map(area), &mut space, &mut rects);
-
         samples.clear();
         let sample_area = sample(tree, tiny, scale, &mut samples);
+        // Without samples, the others grow to leave no hole.
+        let growth = if samples.is_empty() {
+            inner.area() / visible.iter().map(area).sum::<f32>()
+        } else {
+            1.0
+        };
+
+        rects.clear();
+        let mut space = inner;
+        squarify(visible.iter().map(|child| area(child) * growth), &mut space, &mut rects);
         squarify(samples.iter().map(|_| sample_area), &mut space, &mut rects);
 
         let placed = visible.iter().chain(&samples).zip(&rects);
-        pending.extend(placed.map(|(child, rect)| (*child, *rect, depth + 1)));
+        let continuation = continuation(tree, node).filter(|_| header || shares_header);
+        pending.extend(
+            placed.map(|(child, rect)| (*child, *rect, depth + 1, continuation == Some(*child))),
+        );
     }
     tiles
+}
+
+/// The folders that the header of `node` stands for: itself, followed by those nested in it that take
+/// up most of the enclosing one. With a header each, long chains would leave no space for files.
+pub fn header_path(tree: &Tree, node: NodeId) -> impl Iterator<Item = NodeId> {
+    std::iter::successors(Some(node), |node| continuation(tree, *node))
+}
+
+fn continuation(tree: &Tree, node: NodeId) -> Option<NodeId> {
+    let largest = *tree.children(node).first()?;
+    let dominates = tree.size(largest) as f64 >= tree.size(node) as f64 * CONTINUATION_SHARE;
+    (dominates && tree.is_dir(largest) && !tree.children(largest).is_empty()).then_some(largest)
 }
 
 /// Picks some of the nodes that are too small to be shown, and returns the area that each needs to
@@ -277,6 +296,46 @@ mod tests {
     }
 
     #[test]
+    fn nested_folders_leave_no_gaps() {
+        // Each folder has a file too small to be shown and siblings that rule out shared headers.
+        let mut files = Vec::new();
+        for branch in 0..40 {
+            for level in 1..12 {
+                let folder = format!("{branch}/{}", "d/".repeat(level));
+                files.push((format!("{folder}large"), 10_000));
+                files.push((format!("{folder}tiny"), 1));
+            }
+        }
+        let files: Vec<_> = files.iter().map(|(path, size)| (path.as_str(), *size)).collect();
+        let tree = tree("/r", &files);
+        let tiles = layout(&tree, NodeId::ROOT, 800.0, 600.0);
+        let (mut leaves, mut headers) = (0.0, 0.0);
+        for tile in &tiles {
+            match tile.style {
+                TileStyle::Leaf(_) => leaves += tile.rect.area(),
+                TileStyle::Folder { header: true } => headers += tile.rect.width * HEADER_HEIGHT,
+                TileStyle::Folder { header: false } => {}
+            }
+        }
+        assert!((leaves + headers - 800.0 * 600.0).abs() < 50.0, "{leaves} + {headers}");
+    }
+
+    #[test]
+    fn chains_of_folders_share_a_header() {
+        let tree = tree("/r", &[("a/b/c/x", 600), ("a/b/c/d/y", 380), ("a/z", 20), ("w", 500)]);
+        let tiles = layout(&tree, NodeId::ROOT, 800.0, 600.0);
+        let with_header: Vec<_> = tiles
+            .iter()
+            .filter(|tile| tile.style == TileStyle::Folder { header: true })
+            .map(|tile| tree.name(tile.node))
+            .collect();
+        assert_eq!(with_header, ["a", "d"]);
+        let a = tree.child_named(NodeId::ROOT, "a").unwrap();
+        let path: Vec<_> = header_path(&tree, a).map(|node| tree.name(node)).collect();
+        assert_eq!(path, ["a", "b", "c"]);
+    }
+
+    #[test]
     fn enclosing_folders_are_only_selectable_when_picked() {
         let tree = tree("/r", &[("dir/film.mov", 900), ("dir/song.mp3", 50), ("x", 50)]);
         let tiles = layout(&tree, NodeId::ROOT, 800.0, 600.0);
@@ -301,7 +360,7 @@ mod tests {
             tiles.map(|tile| tile.rect.area()).sum()
         };
         let covered = area(&mut leaves.iter());
-        assert!(covered / (398.0 * 398.0) > 0.99, "{covered}");
+        assert!(covered / (400.0 * 400.0) > 0.99, "{covered}");
         assert!(leaves.len() < 3000);
         let mut nodes: Vec<_> = leaves.iter().map(|tile| tile.node).collect();
         nodes.sort_by_key(|node| tree.name(*node).to_owned());

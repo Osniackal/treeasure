@@ -1,7 +1,7 @@
 //! Draws the treemap and turns mouse input on it into actions.
 
 use freegui_core::format;
-use freegui_core::treemap::{HEADER_HEIGHT, Rect, Tile, TileStyle, selectable};
+use freegui_core::treemap::{HEADER_HEIGHT, Rect, Tile, TileStyle, header_path, selectable};
 use gpui::{
     App, BorderStyle, Bounds, Context, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
     Point, SharedString, TextAlign, Window, anchored, canvas, deferred, div, fill, outline, point,
@@ -111,11 +111,8 @@ fn paint(
         let tree = browser.browse.tree();
         for tile in tiles {
             let Appearance { color, shaded, dimmed, label } = appearance(tile, browser);
-            // A gap of one pixel separates neighbours.
-            let mut rect = tile.rect;
-            rect.width = (rect.width - 1.0).max(1.0);
-            rect.height = (rect.height - 1.0).max(1.0);
-            let bounds = to_bounds(rect, origin);
+            // Neighbours touch, as GPUI rounds their common edge to the same pixel.
+            let bounds = to_bounds(tile.rect, origin);
             window.paint_quad(fill(bounds, color));
             if shaded {
                 cushion::paint(bounds, window);
@@ -137,8 +134,9 @@ fn paint(
         labels
             .iter()
             .filter_map(|(node, bounds, color, with_size)| {
-                let text =
-                    label_text(tree.name(*node), tree.size(*node), bounds.size.width, *with_size)?;
+                let names: Vec<_> = header_path(tree, *node).map(|node| tree.name(node)).collect();
+                let name = names.join(" › ");
+                let text = label_text(&name, tree.size(*node), bounds.size.width, *with_size)?;
                 Some((bounds.origin, text, *color))
             })
             .collect::<Vec<_>>()

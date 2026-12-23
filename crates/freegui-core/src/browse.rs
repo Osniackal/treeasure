@@ -76,7 +76,8 @@ impl Browse {
     }
 
     fn analyse(&mut self) {
-        self.kinds = self.tree.size_by_kind();
+        self.kinds = self.tree.size_by_kind(NodeId::ROOT);
+        self.kinds.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
         self.largest = self.tree.largest_files(LARGEST_FILES);
         self.suggestions = cleanup::suggest(&self.tree, &self.home);
         self.update_rows();

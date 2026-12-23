@@ -61,6 +61,7 @@ struct RawEntry {
     size: u64,
     modified: u32,
     entry_type: EntryType,
+    executable: bool,
     /// The inode, for files that have several names.
     hard_link: Option<u64>,
 }
@@ -204,6 +205,7 @@ impl Scanner {
                 size: entry.size,
                 modified: entry.modified,
                 entry_type: entry.entry_type,
+                executable: entry.executable,
                 listing,
             });
         }

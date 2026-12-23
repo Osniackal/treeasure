@@ -50,6 +50,7 @@ fn fill(dir: &File, buffer: &mut [u64]) -> io::Result<usize> {
             | ATTR_CMN_ERROR
             | libc::ATTR_CMN_OBJTYPE
             | libc::ATTR_CMN_MODTIME
+            | libc::ATTR_CMN_ACCESSMASK
             | libc::ATTR_CMN_FILEID,
         volattr: 0,
         dirattr: 0,
@@ -137,6 +138,7 @@ fn parse(mut bytes: &[u8], count: usize, listing: &mut RawListing) -> Option<()>
         } else {
             0
         };
+        let mode = if has(common, libc::ATTR_CMN_ACCESSMASK) { fields.u32()? } else { 0 };
         let inode = if has(common, libc::ATTR_CMN_FILEID) { fields.u64()? } else { 0 };
         let links = if has(file, libc::ATTR_FILE_LINKCOUNT) { fields.u32()? } else { 1 };
         let size = if has(file, ATTR_FILE_ALLOCSIZE) { fields.u64()? } else { 0 };
@@ -147,6 +149,7 @@ fn parse(mut bytes: &[u8], count: usize, listing: &mut RawListing) -> Option<()>
             size,
             modified,
             entry_type: if object_type == VDIR { EntryType::Dir } else { EntryType::File },
+            executable: mode & 0o111 != 0,
             hard_link: (links > 1).then_some(inode),
         });
     }

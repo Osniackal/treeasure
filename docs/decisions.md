@@ -62,3 +62,10 @@ backgrounds, do not achieve that. Computing cushion shading per pixel would be r
 highlight or zoom. Instead, one small translucent image of the shine and shadow is stretched over
 every tile by the GPU. Trap: its outermost pixels must not be drawn, as the GPU blends them with
 whatever is next to the image in the texture atlas.
+
+## 2026-12-23: Types of files in groups
+
+Kinds are fine-grained, and each belongs to a group with a color of its own; kinds are shades of it.
+Both come from one table in `kind.rs`. Most programs on macOS have no extension, so the scan also
+reads whether a file is executable. Volumes without permissions, like exFAT, may report that for
+every file, which then makes files without an extension count as programs.

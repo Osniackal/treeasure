@@ -32,6 +32,7 @@ pub(crate) struct Entry {
     pub size: u64,
     pub modified: u32,
     pub entry_type: EntryType,
+    pub executable: bool,
     /// For a folder that was descended into: the id of its [`Listing`].
     pub listing: Option<u32>,
 }
@@ -95,7 +96,7 @@ impl Tree {
             files: 0,
             modified: 0,
             name_len: 0,
-            kind: Kind::Other,
+            kind: Kind::Unknown,
             is_dir: true,
             removed: false,
         });
@@ -122,7 +123,11 @@ impl Tree {
                     files: u32::from(!is_dir),
                     modified: entry.modified,
                     name_len: name.len() as u16,
-                    kind: if is_dir { Kind::Other } else { Kind::from_name(name) },
+                    kind: if is_dir {
+                        Kind::Unknown
+                    } else {
+                        Kind::of_file(name, entry.executable)
+                    },
                     is_dir,
                     removed: false,
                 });
@@ -286,14 +291,25 @@ impl Tree {
         files
     }
 
-    /// Bytes used by each kind of file, largest first, leaving out kinds that do not occur.
-    pub fn size_by_kind(&self) -> Vec<(Kind, u64)> {
-        let mut totals = Kind::ALL.map(|kind| (kind, 0u64));
-        for node in self.nodes.iter().filter(|node| !node.removed && !node.is_dir) {
-            totals[node.kind as usize].1 += node.size;
+    /// Bytes used at or below `id` by each kind of file, leaving out kinds that do not occur.
+    pub fn size_by_kind(&self, id: NodeId) -> Vec<(Kind, u64)> {
+        let mut totals = [0u64; Kind::COUNT];
+        let mut add = |node: &Node| {
+            if !node.is_dir {
+                totals[node.kind as usize] += node.size;
+            }
+        };
+        if id == NodeId::ROOT {
+            // Going through the arena in order is a lot faster than following the hierarchy.
+            self.nodes.iter().filter(|node| !node.removed).for_each(add);
+        } else {
+            let mut pending = vec![id];
+            while let Some(id) = pending.pop() {
+                add(self.node(id));
+                pending.extend_from_slice(self.children(id));
+            }
         }
-        totals.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
-        totals.into_iter().filter(|(_, size)| *size > 0).collect()
+        Kind::ALL.iter().copied().zip(totals).filter(|(_, size)| *size > 0).collect()
     }
 
     /// Takes a deleted node out of the tree and corrects the totals above it.
@@ -366,6 +382,7 @@ pub(crate) mod testing {
                     size,
                     modified: 0,
                     entry_type,
+                    executable: false,
                     listing,
                 });
             };
@@ -472,8 +489,14 @@ mod tests {
         let tree = sample();
         let largest: Vec<_> = tree.largest_files(2).iter().map(|id| tree.name(*id)).collect();
         assert_eq!(largest, ["main.rs", "film.mov"]);
-        let kinds = tree.size_by_kind();
-        assert_eq!(kinds[0], (Kind::Code, 600));
-        assert_eq!(kinds.iter().map(|(_, size)| size).sum::<u64>(), 1610);
+        let all = [
+            (Kind::PlainText, 10),
+            (Kind::Graphic, 500),
+            (Kind::QuickTime, 500),
+            (Kind::NativeCode, 600),
+        ];
+        assert_eq!(tree.size_by_kind(NodeId::ROOT), all);
+        let media = tree.find(Path::new("/data/media")).unwrap();
+        assert_eq!(tree.size_by_kind(media), all[1..3]);
     }
 }

@@ -233,7 +233,7 @@ mod tests {
         let folder = tiles.iter().find(|tile| tree.name(tile.node) == "dir").unwrap();
         assert_eq!(folder.style, TileStyle::Folder { header: true });
         let film = tiles.iter().find(|tile| tree.name(tile.node) == "film.mov").unwrap();
-        assert_eq!(film.style, TileStyle::Leaf(Kind::Video));
+        assert_eq!(film.style, TileStyle::Leaf(Kind::QuickTime));
         assert!((overlap(&folder.rect, &film.rect) - film.rect.area()).abs() < 1.0);
 
         let (x, y) = (film.rect.x + 5.0, film.rect.y + 5.0);

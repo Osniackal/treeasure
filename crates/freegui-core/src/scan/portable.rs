@@ -35,6 +35,7 @@ pub fn read(path: &Path, devices: &[u64]) -> io::Result<RawListing> {
             size: if is_dir { 0 } else { allocated(&metadata) },
             modified: modified(&metadata),
             entry_type: if is_dir { EntryType::Dir } else { EntryType::File },
+            executable: !is_dir && executable(&metadata),
             hard_link: if is_dir { None } else { hard_link(&metadata) },
         });
     }
@@ -56,6 +57,16 @@ fn allocated(metadata: &std::fs::Metadata) -> u64 {
 #[cfg(not(unix))]
 fn allocated(metadata: &std::fs::Metadata) -> u64 {
     metadata.len()
+}
+
+#[cfg(unix)]
+fn executable(metadata: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::MetadataExt::mode(metadata) & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn executable(_metadata: &std::fs::Metadata) -> bool {
+    false
 }
 
 #[cfg(unix)]

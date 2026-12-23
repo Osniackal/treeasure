@@ -171,7 +171,7 @@ fn appearance(tile: &Tile, browser: &Browser) -> Appearance {
             Appearance { color, shaded: false, dimmed: false, label }
         }
         TileStyle::Leaf(kind) => {
-            let mut color: Hsla = theme::kind(kind).into();
+            let mut color = theme::kind(kind);
             let dimmed = browser.highlighted_kind.is_some_and(|highlighted| highlighted != kind);
             if dimmed {
                 color.s *= 0.4;

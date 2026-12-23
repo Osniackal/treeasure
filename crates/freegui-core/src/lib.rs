@@ -11,5 +11,5 @@ pub mod tree;
 pub mod treemap;
 pub mod volumes;
 
-pub use kind::Kind;
+pub use kind::{Group, Kind};
 pub use tree::{NodeId, Tree};

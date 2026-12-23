@@ -1,6 +1,7 @@
 use std::fs;
 
 use super::*;
+use crate::kind::Kind;
 use crate::tree::NodeId;
 
 fn backends() -> Vec<Backend> {
@@ -66,6 +67,25 @@ fn counts_hard_links_once_and_ignores_symlink_targets() {
         assert_eq!(scan.tree.files(NodeId::ROOT), 3);
         let size = scan.tree.size(NodeId::ROOT);
         assert!((1_000_000..1_100_000).contains(&size), "{backend:?}: {size}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn recognises_programs_by_their_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for (name, mode) in [("program", 0o755), ("notes", 0o644)] {
+        fs::write(root.join(name), "x").unwrap();
+        fs::set_permissions(root.join(name), fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    for backend in backends() {
+        let tree = run(root, backend).0.tree;
+        let kind = |name| tree.kind(tree.child_named(NodeId::ROOT, name).unwrap());
+        assert_eq!(kind("program"), Kind::Executable, "{backend:?}");
+        assert_eq!(kind("notes"), Kind::NoExtension, "{backend:?}");
     }
 }
 

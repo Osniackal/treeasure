@@ -106,3 +106,17 @@ photos looked empty. Now some of them, picked at equal steps of the total size, 
 the space of all. Each tile is still a real file that can be selected, and the mix of colors is right,
 but the tiles are larger than their files deserve. A ⇧-click range in the treemap only selects the files
 that are shown, not those they stand for; selecting the folder selects everything.
+
+## 2026-12-23: No gaps in the treemap, shading separates
+
+Padding around folders and gaps between tiles add up with each level, so deeply nested folders were
+mostly gray and looked emptier than they are. Now content covers its folder completely, except for
+headers, and three things separate it:
+
+- Cushions of files are steep enough to show the edge between two files of the same color.
+- Folders without headers in them get a flat cushion on top of their content. It only darkens, because
+  adding shine as well washed out colors. Shading folders with nested headers made those hard to read.
+- Headers. A folder that takes up 90% or more of the enclosing one is named in the header of that one
+  (`Steam › steamapps`). With a header each, chains of folders used most of the space for names.
+
+Tiny files that do not even fill one tile together leave their space to their larger siblings.

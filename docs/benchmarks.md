@@ -44,7 +44,8 @@ permission checks can be slow.
 | Operation | Project folder | `/System/Library` (481,000 entries) |
 | --- | ---: | ---: |
 | Treemap layout, 1600 × 1000, without tiny files | 0.16 ms | 0.20 ms |
-| **Treemap layout with a sample of tiny files** | **0.29 ms** | **0.37 ms** |
+| Treemap layout with a sample of tiny files | 0.29 ms | 0.37 ms |
+| **Treemap layout without gaps** | **0.39 ms** | **0.64 ms** |
 | Composition of everything | 0.21 ms | 0.91 ms |
 | Composition of the largest folder | 0.18 ms (18,000 files) | 0.16 ms (24,000 files) |
 | 500 largest files | 0.36 ms | 1.67 ms |
@@ -52,7 +53,11 @@ permission checks can be slow.
 | Building a frame with flat gradients, median | 0.87 ms (6,233 tiles) | 0.90 ms (4,780 tiles) |
 | **Building a frame with cushions, median** | **2.35 ms (6,252 tiles)** | **1.60 ms (4,678 tiles)** |
 | Building a frame with cushions, 99th percentile | 3.18 ms | 1.95 ms |
-| **Building a frame with a sample of tiny files, median** | **2.72 ms (7,197 tiles)** | **1.87 ms (5,237 tiles)** |
+| Building a frame with a sample of tiny files, median | 2.72 ms (7,197 tiles) | 1.87 ms (5,237 tiles) |
+| **Building a frame without gaps, with cushions for folders, median** | **4.49 ms (9,345 tiles)** | **3.66 ms (8,267 tiles)** |
+| Building a frame without gaps, with cushions for folders, 99th percentile | 4.88 ms | 4.23 ms |
+
+Without gaps there is space for more tiles, and even the smallest ones are shaded.
 
 A display with 120 Hz leaves 8.3 ms per frame. The layout is only computed when the zoom, the window
 size or the files change, and is not part of the frame times. The composition is

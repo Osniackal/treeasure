@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Scan volumes and folders with progress and cancellation.
 - Treemap with zoom, breadcrumbs, and names in tooltips. Folders of tiny files are filled with a sample
-  of them.
+  of them. Tiles touch and are separated by shading, and nested folders share a header where possible.
 - About 50 types of files in 11 color groups, and a bar with the composition of the current folder
   that highlights types.
 - Selecting several items with ⌘-click and ⇧-click.

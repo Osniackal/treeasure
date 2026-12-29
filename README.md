@@ -1,9 +1,13 @@
 # freegui
 
-A macOS app that shows what is filling your disk, as a treemap in the spirit of Disk Inventory X,
-and helps you delete it.
+freegui shows what takes up space on your disk in an interactive treemap inspired by Disk Inventory X.
+You can move selected files to the Trash or delete them permanently after confirmation.
 
-## Usage
+**Supported platform** — macOS only.
+
+## Build and run
+
+With Rust and Cargo installed, run these commands from the project directory.
 
 ```sh
 cargo run --release                  # pick a volume or folder
@@ -11,7 +15,9 @@ cargo run --release -- ~/Downloads   # scan a folder right away
 scripts/bundle-macos.sh              # build target/freegui.app
 ```
 
-macOS keeps some folders from being read. To include them, allow the app Full Disk Access in
+## Usage
+
+macOS restricts access to some folders. To include them, allow the app Full Disk Access in
 System Settings › Privacy & Security.
 
 | Input | Action |
@@ -38,8 +44,7 @@ opens a second bar with its types.
 
 ```sh
 cargo test --workspace
-cargo test -p freegui-core browse                # tests matching a name
-FREEGUI_SCREENSHOTS=/tmp cargo test --test ui    # save an image of each step of the UI test
+cargo test -p freegui-core browse                # run the browsing tests
 cargo clippy --workspace --all-targets
 cargo fmt --all
 ```

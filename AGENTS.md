@@ -1,13 +1,20 @@
-# freegui
+# Instructions for coding agents
+
+## Architecture and safety
 
 - Everything that is not drawing belongs in `crates/freegui-core`, which must not depend on GPUI.
 - Never block the UI thread: file system work goes through `cx.background_spawn`.
 - Every way to delete files must go through `freegui_core::delete`, which refuses protected paths.
 - Tests may only delete inside a `tempfile::tempdir()`.
+
+## Verification and documentation
+
 - After changing the UI, run `FREEGUI_SCREENSHOTS=<folder> cargo test --test ui` and look at the
   images.
 - After changing the scanner, layout or treemap drawing, run the benchmarks and update
   `docs/benchmarks.md`.
+- Keep benchmark reports anonymous. Omit machine identifiers, personal paths, home folder
+  statistics and system activity logs. Use generated fixtures for reproducible measurements.
 - Read `docs/decisions.md` before replacing an approach, and `docs/overview.md` before changing what
   sizes mean.
 - When you make a non-obvious decision or hit a trap, record it in `docs/` in the same change.

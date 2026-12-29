@@ -1,22 +1,22 @@
 //! Time to build one frame of the browser, which has to stay below 8.3 ms for 120 Hz displays.
 //!
-//! Shows the folder named by `FREEGUI_BENCH_DIR`, or the current one. Not based on Criterion, as
+//! Shows the folder named by `TREEASURE_BENCH_DIR`, or the current one. Not based on Criterion, as
 //! AppKit needs the main thread and a single long-lived window.
 
 #[cfg(target_os = "macos")]
 fn main() {
     use std::time::Instant;
 
-    use freegui::app::FreeGui;
     use gpui::{AppContext, VisualTestAppContext, px, size};
+    use treeasure::app::Treeasure;
 
     const FRAMES: usize = 300;
 
-    let folder = std::env::var_os("FREEGUI_BENCH_DIR").unwrap_or_else(|| ".".into());
+    let folder = std::env::var_os("TREEASURE_BENCH_DIR").unwrap_or_else(|| ".".into());
     let mut cx = VisualTestAppContext::new(gpui_platform::current_platform(false));
     let window = cx
         .open_offscreen_window(size(px(1600.0), px(1000.0)), |_, cx| {
-            cx.new(|cx| FreeGui::new(Some(folder.into()), cx))
+            cx.new(|cx| Treeasure::new(Some(folder.into()), cx))
         })
         .unwrap();
     cx.run_until_parked();

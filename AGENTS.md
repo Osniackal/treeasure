@@ -2,14 +2,14 @@
 
 ## Architecture and safety
 
-- Everything that is not drawing belongs in `crates/freegui-core`, which must not depend on GPUI.
+- Everything that is not drawing belongs in `crates/treeasure-core`, which must not depend on GPUI.
 - Never block the UI thread: file system work goes through `cx.background_spawn`.
-- Every way to delete files must go through `freegui_core::delete`, which refuses protected paths.
+- Every way to delete files must go through `treeasure_core::delete`, which refuses protected paths.
 - Tests may only delete inside a `tempfile::tempdir()`.
 
 ## Verification and documentation
 
-- After changing the UI, run `FREEGUI_SCREENSHOTS=<folder> cargo test --test ui` and look at the
+- After changing the UI, run `TREEASURE_SCREENSHOTS=<folder> cargo test --test ui` and look at the
   images.
 - After changing the scanner, layout or treemap drawing, run the benchmarks and update
   `docs/benchmarks.md`.
@@ -18,4 +18,4 @@
 - Read `docs/decisions.md` before replacing an approach, and `docs/overview.md` before changing what
   sizes mean.
 - When you make a non-obvious decision or hit a trap, record it in `docs/` in the same change.
-- At the end of every task, run `scripts/bundle-macos.sh` so that `target/freegui.app` is up to date.
+- At the end of every task, run `scripts/bundle-macos.sh` so that `target/Treeasure.app` is up to date.

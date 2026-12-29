@@ -2,7 +2,7 @@ use gpui::{
     App, Bounds, Focusable, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 
-use freegui::app::{self, FreeGui};
+use treeasure::app::{self, Treeasure};
 
 fn main() {
     // An optional folder to scan right away.
@@ -19,13 +19,13 @@ fn main() {
                 ))),
                 window_min_size: Some(size(px(820.0), px(520.0))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("freegui".into()),
+                    title: Some("Treeasure".into()),
                     ..TitlebarOptions::default()
                 }),
                 ..WindowOptions::default()
             };
             let window = cx.open_window(options, |window, cx| {
-                let app = cx.new(|cx| FreeGui::new(folder, cx));
+                let app = cx.new(|cx| Treeasure::new(folder, cx));
                 app.focus_handle(cx).focus(window, cx);
                 app
             });

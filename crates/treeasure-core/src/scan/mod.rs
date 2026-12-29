@@ -54,7 +54,7 @@ pub struct Cache {
 impl Cache {
     pub fn of_user(home: &Path) -> Self {
         Self {
-            folder: home.join("Library/Caches/freegui"),
+            folder: home.join("Library/Caches/Treeasure"),
             reuse: true,
             worthwhile: Duration::from_secs(1),
         }

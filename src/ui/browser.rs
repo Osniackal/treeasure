@@ -3,22 +3,22 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use freegui_core::browse::{Browse, DeletePlan};
-use freegui_core::delete::{self, Method, Outcome};
-use freegui_core::progress::DeleteProgress;
-use freegui_core::treemap::{self as layout, Tile};
-use freegui_core::{NodeId, format, volumes};
 use gpui::{
     App, Bounds, ClipboardItem, Context, Div, Entity, FocusHandle, KeyBinding, Menu, MenuItem,
     Modifiers, Pixels, Point, Render, ScrollStrategy, Size, Task, UniformListScrollHandle, Window,
     actions, anchored, deferred, div, prelude::*, px, rgb,
 };
+use treeasure_core::browse::{Browse, DeletePlan};
+use treeasure_core::delete::{self, Method, Outcome};
+use treeasure_core::progress::DeleteProgress;
+use treeasure_core::treemap::{self as layout, Tile};
+use treeasure_core::{NodeId, format, volumes};
 
 use super::components::{ButtonStyle, button, path_label, tooltip};
 use super::composition::Highlight;
 use super::sidebar::Tab;
 use super::{composition, dialog, sidebar, theme, treemap};
-use crate::app::{FreeGui, redraw_regularly};
+use crate::app::{Treeasure, redraw_regularly};
 
 actions!(
     browser,
@@ -508,7 +508,7 @@ fn unfinished(outcomes: &[Outcome]) -> Option<String> {
 }
 
 /// The bar above the browser: leaving, zooming, breadcrumbs, and actions for the selection.
-pub fn navigation(browser: &Entity<Browser>, cx: &mut Context<FreeGui>) -> Div {
+pub fn navigation(browser: &Entity<Browser>, cx: &mut Context<Treeasure>) -> Div {
     let state = browser.read(cx);
     let browse = &state.browse;
     let idle = !state.is_deleting() && state.plan.is_none();

@@ -2,9 +2,9 @@
 
 use std::sync::LazyLock;
 
-use freegui_core::composition::Filter;
-use freegui_core::{Group, Kind};
 use gpui::{Hsla, hsla};
+use treeasure_core::composition::Filter;
+use treeasure_core::{Group, Kind};
 
 pub const BACKGROUND: u32 = 0x16181d;
 pub const PANEL: u32 = 0x1d2026;

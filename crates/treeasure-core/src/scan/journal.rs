@@ -1,6 +1,6 @@
 //! The journal of changed folders that macOS keeps for every volume, known as FSEvents.
 //!
-//! It survives restarts, and covers changes made while freegui was not running.
+//! It survives restarts, and covers changes made while Treeasure was not running.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -204,7 +204,7 @@ mod platform {
                 .map(|folder| folder.to_str().map(CFString::from_str))
                 .collect::<Option<_>>()?;
             let paths = CFArray::from_retained_objects(&folders);
-            let queue = DispatchQueue::new("freegui.journal", None);
+            let queue = DispatchQueue::new("treeasure.journal", None);
             let sender = Box::into_raw(Box::new(sender));
             let mut context = fs::FSEventStreamContext {
                 version: 0,

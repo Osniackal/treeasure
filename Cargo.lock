@@ -1482,33 +1482,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "freegui"
-version = "0.1.0"
-dependencies = [
- "freegui-core",
- "gpui",
- "gpui_platform",
- "image",
- "tempfile",
-]
-
-[[package]]
-name = "freegui-core"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "dispatch2",
- "libc",
- "objc2-core-foundation",
- "objc2-core-services",
- "postcard",
- "rayon",
- "serde",
- "tempfile",
- "trash",
-]
-
-[[package]]
 name = "freetype-sys"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5249,6 +5222,33 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "urlencoding",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "treeasure"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "gpui_platform",
+ "image",
+ "tempfile",
+ "treeasure-core",
+]
+
+[[package]]
+name = "treeasure-core"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "dispatch2",
+ "libc",
+ "objc2-core-foundation",
+ "objc2-core-services",
+ "postcard",
+ "rayon",
+ "serde",
+ "tempfile",
+ "trash",
 ]
 
 [[package]]

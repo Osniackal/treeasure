@@ -1,11 +1,11 @@
 //! The bar below the treemap that shows which types of files the current folder consists of.
 
-use freegui_core::composition::{Composition, Filter, Section};
-use freegui_core::{Group, Kind, format};
 use gpui::{
     AnyElement, Context, Div, Stateful, div, linear_color_stop, linear_gradient, prelude::*, px,
     relative, rgb,
 };
+use treeasure_core::composition::{Composition, Filter, Section};
+use treeasure_core::{Group, Kind, format};
 
 use super::browser::Browser;
 use super::theme;

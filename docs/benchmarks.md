@@ -66,7 +66,7 @@ computed when the zoom or the files change.
 ## Running them
 
 ```sh
-cargo bench -p freegui-core --bench scan
-FREEGUI_BENCH_DIR=~/some/folder cargo bench -p freegui-core
-FREEGUI_BENCH_DIR=~/some/folder cargo bench --bench frame
+cargo bench -p treeasure-core --bench scan
+TREEASURE_BENCH_DIR=~/some/folder cargo bench -p treeasure-core
+TREEASURE_BENCH_DIR=~/some/folder cargo bench --bench frame
 ```

@@ -1,15 +1,15 @@
 [workspace]
-members = ["crates/freegui-core"]
+members = ["crates/treeasure-core"]
 
 [package]
-name = "freegui"
+name = "treeasure"
 license = "MIT"
 version = "0.1.0"
 edition = "2024"
 description = "Find out what is filling your disk, and clean it up"
 
 [dependencies]
-freegui-core = { path = "crates/freegui-core" }
+treeasure-core = { path = "crates/treeasure-core" }
 gpui = "0.3.0"
 # Only to create images for GPUI, so the version has to be the one it uses.
 image = { version = "0.25.10", default-features = false }

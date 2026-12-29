@@ -1,6 +1,6 @@
-# freegui
+# Treeasure
 
-freegui is a **macOS-only app for finding large files and freeing up disk space**.
+Treeasure is a **macOS-only app for finding large files and freeing up disk space**.
 
 Scan a disk or folder to see a map of your files called a *treemap*. Files that use more disk
 space appear as larger rectangles. Colors show file types.
@@ -26,14 +26,14 @@ With Rust and Cargo installed, run the app from the project directory.
 cargo run --release
 ```
 
-To scan a folder right away, pass its path as an argument.
+The executable is `target/release/treeasure`. To scan a folder right away, pass its path as an argument.
 
 ```sh
-cargo run --release -- ~/Downloads
+target/release/treeasure ~/Downloads
 ```
 
 To build a Mac app you can open from Finder, run `scripts/bundle-macos.sh`. The script creates
-`target/freegui.app`.
+`target/Treeasure.app`.
 
 ## Controls
 
@@ -53,16 +53,16 @@ To build a Mac app you can open from Finder, run `scripts/bundle-macos.sh`. The 
 
 ## Scans and privacy
 
-macOS may block access to some folders. To include them, give freegui **Full Disk Access**
+macOS may block access to some folders. To include them, give Treeasure **Full Disk Access**
 in System Settings → Privacy & Security.
 
-To speed up repeat scans, freegui saves the results of up to three long scans in
-`~/Library/Caches/freegui`. Each can use a few hundred MB. Press **⇧⌘R** to scan everything
+To speed up repeat scans, Treeasure saves the results of up to three long scans in
+`~/Library/Caches/Treeasure`. Each can use a few hundred MB. Press **⇧⌘R** to scan everything
 again without using saved results.
 
 ## Inspiration
 
-freegui was inspired by Tjark Derlien’s [Disk Inventory X](https://www.derlien.com/) for Mac
+Treeasure was inspired by Tjark Derlien’s [Disk Inventory X](https://www.derlien.com/) for Mac
 and Bernhard Seifert’s [WinDirStat](https://windirstat.net/) for Windows.
 The idea of showing a folder list alongside a treemap goes back to
 [KDirStat](https://kdirstat.sourceforge.net/), which [inspired WinDirStat](https://windirstat.net/background.html).
@@ -71,7 +71,7 @@ The idea of showing a folder list alongside a treemap goes back to
 
 ```sh
 cargo test --workspace
-cargo test -p freegui-core browse                # run the browsing tests
+cargo test -p treeasure-core browse                # run the browsing tests
 cargo clippy --workspace --all-targets
 cargo fmt --all
 ```
@@ -81,4 +81,4 @@ the reasoning, and [docs/benchmarks.md](docs/benchmarks.md) for measurements.
 
 ## License
 
-freegui is available under the [MIT License](LICENSE).
+Treeasure is available under the [MIT License](LICENSE).

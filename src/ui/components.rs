@@ -1,10 +1,10 @@
 //! Building blocks shared by the screens.
 
-use freegui_core::{NodeId, Tree, format};
 use gpui::{
     AnyView, App, Context, Div, ElementId, Render, SharedString, Stateful, Window, div, prelude::*,
     px, relative, rgb,
 };
+use treeasure_core::{NodeId, Tree, format};
 
 use super::theme;
 

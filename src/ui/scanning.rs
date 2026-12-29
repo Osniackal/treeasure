@@ -1,13 +1,13 @@
 //! Progress of a running scan.
 
-use freegui_core::format;
 use gpui::{Context, div, prelude::*, px, rgb};
+use treeasure_core::format;
 
 use super::components::{ButtonStyle, button, progress_bar};
 use super::theme;
-use crate::app::{FreeGui, ScanJob};
+use crate::app::{ScanJob, Treeasure};
 
-pub fn render(job: &ScanJob, cx: &mut Context<FreeGui>) -> impl IntoElement {
+pub fn render(job: &ScanJob, cx: &mut Context<Treeasure>) -> impl IntoElement {
     let progress = &job.progress;
     let fraction = progress.fraction();
     // All folders are read; what remains is assembling and analysing the tree.

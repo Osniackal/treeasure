@@ -1,4 +1,4 @@
-//! Everything freegui does that is not drawing: scanning, measuring, laying out and deleting.
+//! Everything Treeasure does that is not drawing: scanning, measuring, laying out and deleting.
 
 pub mod browse;
 pub mod cleanup;

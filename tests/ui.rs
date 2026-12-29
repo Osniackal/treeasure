@@ -1,6 +1,6 @@
 //! Drives the real interface in an off-screen window: scan, look around, delete.
 //!
-//! Set `FREEGUI_SCREENSHOTS` to a folder to save an image of each step.
+//! Set `TREEASURE_SCREENSHOTS` to a folder to save an image of each step.
 
 #[cfg(target_os = "macos")]
 fn main() {
@@ -17,21 +17,21 @@ mod macos {
     use std::fs;
     use std::path::Path;
 
-    use freegui::app::{self, FreeGui};
-    use freegui::ui::browser::Browser;
-    use freegui::ui::sidebar::Tab;
-    use freegui_core::browse::Browse;
-    use freegui_core::composition::Filter;
-    use freegui_core::{Group, NodeId};
     use gpui::{
         AppContext, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
         Pixels, Point, VisualTestAppContext, WindowHandle, point, px, size,
     };
+    use treeasure::app::{self, Treeasure};
+    use treeasure::ui::browser::Browser;
+    use treeasure::ui::sidebar::Tab;
+    use treeasure_core::browse::Browse;
+    use treeasure_core::composition::Filter;
+    use treeasure_core::{Group, NodeId};
 
     struct Session {
         cx: VisualTestAppContext,
-        window: WindowHandle<FreeGui>,
-        app: Entity<FreeGui>,
+        window: WindowHandle<Treeasure>,
+        app: Entity<Treeasure>,
         shots: usize,
     }
 
@@ -42,7 +42,7 @@ mod macos {
             let folder = folder.to_owned();
             let window = cx
                 .open_offscreen_window(size(px(1280.0), px(800.0)), |window, cx| {
-                    let app = cx.new(|cx| FreeGui::new(Some(folder), cx));
+                    let app = cx.new(|cx| Treeasure::new(Some(folder), cx));
                     app.focus_handle(cx).focus(window, cx);
                     app
                 })
@@ -74,7 +74,7 @@ mod macos {
         fn capture(&mut self, name: &str) {
             let image = self.cx.capture_screenshot(self.window.into()).unwrap();
             self.shots += 1;
-            if let Some(folder) = std::env::var_os("FREEGUI_SCREENSHOTS") {
+            if let Some(folder) = std::env::var_os("TREEASURE_SCREENSHOTS") {
                 let file = format!("{:02}-{name}.png", self.shots);
                 image.save(Path::new(&folder).join(file)).unwrap();
             }

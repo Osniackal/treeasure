@@ -1,12 +1,12 @@
 //! Draws the treemap and turns mouse input on it into actions.
 
-use freegui_core::format;
-use freegui_core::treemap::{HEADER_HEIGHT, Rect, Tile, TileStyle, header_path, selectable};
 use gpui::{
     App, BorderStyle, Bounds, Context, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
     Point, SharedString, TextAlign, Window, anchored, canvas, deferred, div, fill, outline, point,
     prelude::*, px, rgb, size,
 };
+use treeasure_core::format;
+use treeasure_core::treemap::{HEADER_HEIGHT, Rect, Tile, TileStyle, header_path, selectable};
 
 use super::browser::Browser;
 use super::components::NodeTooltip;

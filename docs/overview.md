@@ -1,12 +1,12 @@
 # Overview
 
-freegui answers "where did my disk space go?" and frees some of it. It is inspired by
+Treeasure answers "where did my disk space go?" and frees some of it. It is inspired by
 Disk Inventory X, and has to be fast enough that scanning a whole disk is no reason to hesitate.
 
 ## Constraints
 
 - Deleting is dangerous. Every deletion is confirmed, the Trash is the default, and folders the
-  system or account depends on are refused in `freegui_core::delete`, not merely hidden in the UI.
+  system or account depends on are refused in `treeasure_core::delete`, not merely hidden in the UI.
 - Drawing must not wait for the disk. Scanning, analysis and deletion run in the background and
   report progress through atomics that the UI polls.
 - Developed for and tested on macOS. The core has a portable scan backend, but other platforms are

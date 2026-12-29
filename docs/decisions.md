@@ -8,7 +8,7 @@ separate download even with Xcode installed.
 
 ## 2026-12-23: Separate core crate
 
-`freegui-core` holds all logic, including the zoom and selection state, and does not depend on
+`treeasure-core` holds all logic, including the zoom and selection state, and does not depend on
 GPUI. Its tests build and run in seconds.
 
 ## 2026-12-23: `getattrlistbulk` for scanning

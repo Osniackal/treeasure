@@ -1,9 +1,9 @@
 //! Confirmation and progress of deletions.
 
-use freegui_core::browse::DeletePlan;
-use freegui_core::delete::Method;
-use freegui_core::format;
 use gpui::{Context, Div, div, prelude::*, rgb};
+use treeasure_core::browse::DeletePlan;
+use treeasure_core::delete::Method;
+use treeasure_core::format;
 
 use super::browser::{Browser, DeleteJob};
 use super::components::{ButtonStyle, button, modal, path_label, progress_bar};

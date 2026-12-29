@@ -1,4 +1,4 @@
-//! Rendering. The state being rendered lives in [`crate::app`] and `freegui_core::browse`.
+//! Rendering. The state being rendered lives in [`crate::app`] and `treeasure_core::browse`.
 
 pub mod browser;
 pub mod components;

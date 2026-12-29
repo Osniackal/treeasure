@@ -299,13 +299,13 @@ mod tests {
         assert!(file.exists());
     }
 
-    /// Run with `cargo test -p freegui-core -- --ignored`.
+    /// Run with `cargo test -p treeasure-core -- --ignored`.
     #[test]
     #[ignore = "leaves a file in the Trash"]
     fn moves_to_the_trash() {
         let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join("freegui-test.txt");
-        fs::write(&file, "Created by a test of freegui. Safe to delete.").unwrap();
+        let file = temp.path().join("treeasure-test.txt");
+        fs::write(&file, "Created by a test of Treeasure. Safe to delete.").unwrap();
         let progress = DeleteProgress::new(1);
         let outcomes =
             delete(&[target(file.clone(), 1)], Method::Trash, Path::new(HOME), &progress);

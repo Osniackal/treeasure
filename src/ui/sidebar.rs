@@ -2,12 +2,12 @@
 
 use std::ops::Range;
 
-use freegui_core::cleanup::Category;
-use freegui_core::{NodeId, format};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, MouseButton, MouseDownEvent, Stateful, div, prelude::*,
     px, relative, rgb, uniform_list,
 };
+use treeasure_core::cleanup::Category;
+use treeasure_core::{NodeId, format};
 
 use super::browser::Browser;
 use super::components::{NodeTooltip, path_label};

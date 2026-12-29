@@ -4,19 +4,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freegui_core::browse::Browse;
-use freegui_core::progress::ScanProgress;
-use freegui_core::scan::{Cache, ScanOptions, scan};
-use freegui_core::volumes::{self, Volume};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyBinding, Menu, MenuItem, PathPromptOptions,
     Render, Task, Window, actions, div, prelude::*, rgb,
 };
+use treeasure_core::browse::Browse;
+use treeasure_core::progress::ScanProgress;
+use treeasure_core::scan::{Cache, ScanOptions, scan};
+use treeasure_core::volumes::{self, Volume};
 
 use crate::ui::browser::Browser;
 use crate::ui::{browser, scanning, theme, welcome};
 
-actions!(freegui, [Quit, OpenFolder, Rescan, FullRescan]);
+actions!(treeasure, [Quit, OpenFolder, Rescan, FullRescan]);
 
 /// How often progress bars are redrawn.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(33);
@@ -32,7 +32,7 @@ pub fn bind_actions(cx: &mut App) {
     ]);
     browser::bind_keys(cx);
     cx.set_menus([
-        Menu::new("freegui").items([MenuItem::action("Quit freegui", Quit)]),
+        Menu::new("Treeasure").items([MenuItem::action("Quit Treeasure", Quit)]),
         Menu::new("File").items([
             MenuItem::action("Scan Folder…", OpenFolder),
             MenuItem::action("Rescan", Rescan),
@@ -62,13 +62,13 @@ enum Screen {
     Browsing(Entity<Browser>),
 }
 
-pub struct FreeGui {
+pub struct Treeasure {
     screen: Screen,
     last_root: Option<PathBuf>,
     focus: FocusHandle,
 }
 
-impl FreeGui {
+impl Treeasure {
     pub fn new(folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let mut app = Self {
             screen: Screen::Welcome { volumes: volumes::list(), error: None },
@@ -204,13 +204,13 @@ pub async fn redraw_regularly<T: 'static>(view: gpui::WeakEntity<T>, cx: &mut gp
     }
 }
 
-impl Focusable for FreeGui {
+impl Focusable for Treeasure {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
 }
 
-impl Render for FreeGui {
+impl Render for Treeasure {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let browsing = matches!(self.screen, Screen::Browsing(_));
         let screen = match &self.screen {

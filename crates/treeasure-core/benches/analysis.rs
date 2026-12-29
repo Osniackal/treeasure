@@ -1,16 +1,16 @@
 //! Work done on the finished tree. The layout runs on the UI thread, so it has to fit in a frame.
 //!
-//! Uses the folder named by `FREEGUI_BENCH_DIR`, or the current one.
+//! Uses the folder named by `TREEASURE_BENCH_DIR`, or the current one.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use freegui_core::scan::{ScanOptions, scan};
-use freegui_core::{NodeId, cleanup, treemap};
+use treeasure_core::scan::{ScanOptions, scan};
+use treeasure_core::{NodeId, cleanup, treemap};
 
 fn bench(criterion: &mut Criterion) {
-    let root = std::env::var_os("FREEGUI_BENCH_DIR").unwrap_or_else(|| ".".into());
+    let root = std::env::var_os("TREEASURE_BENCH_DIR").unwrap_or_else(|| ".".into());
     let root = Path::new(&root);
     let scan = scan(root, &ScanOptions::default(), &Arc::default()).unwrap().unwrap();
     let tree = scan.tree;

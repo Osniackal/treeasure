@@ -1,12 +1,12 @@
 //! Start screen: pick what to scan.
 
-use freegui_core::format;
-use freegui_core::volumes::Volume;
 use gpui::{Context, div, prelude::*, px, rgb};
+use treeasure_core::format;
+use treeasure_core::volumes::Volume;
 
 use super::components::{ButtonStyle, button, progress_bar};
 use super::theme;
-use crate::app::{FreeGui, home};
+use crate::app::{Treeasure, home};
 
 /// Above this share of used space, a volume is shown as nearly full.
 const NEARLY_FULL: f32 = 0.9;
@@ -14,7 +14,7 @@ const NEARLY_FULL: f32 = 0.9;
 pub fn render(
     volumes: &[Volume],
     error: Option<&str>,
-    cx: &mut Context<FreeGui>,
+    cx: &mut Context<Treeasure>,
 ) -> impl IntoElement {
     let volumes = volumes.iter().enumerate().map(|(index, volume)| {
         let color =

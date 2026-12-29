@@ -1,13 +1,13 @@
 //! Compares scan strategies.
 //!
-//! Scans a generated folder, or the folder named by `FREEGUI_BENCH_DIR`.
+//! Scans a generated folder, or the folder named by `TREEASURE_BENCH_DIR`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use freegui_core::scan::{Backend, Cache, ScanOptions, scan};
+use treeasure_core::scan::{Backend, Cache, ScanOptions, scan};
 
 /// 40,000 files in 2,000 folders, three levels deep.
 fn generate(root: &Path) {
@@ -33,7 +33,7 @@ fn naive(path: &Path) -> u64 {
 
 fn bench(criterion: &mut Criterion) {
     let temp = tempfile::tempdir().unwrap();
-    let root = std::env::var_os("FREEGUI_BENCH_DIR").map(PathBuf::from).unwrap_or_else(|| {
+    let root = std::env::var_os("TREEASURE_BENCH_DIR").map(PathBuf::from).unwrap_or_else(|| {
         generate(temp.path());
         temp.path().to_owned()
     });

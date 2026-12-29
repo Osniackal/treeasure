@@ -1,12 +1,19 @@
+// Without this, Windows opens a console next to the window. Debug builds keep it for messages.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use gpui::{
     App, Bounds, Focusable, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 
 use treeasure::app::{self, Treeasure};
+use treeasure_core::paths::home;
+use treeasure_core::settings::Settings;
 
 fn main() {
     // An optional folder to scan right away.
     let folder = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    // Before there is a window that this could block.
+    let settings = Settings::load(&home());
 
     gpui_platform::application().with_quit_mode(gpui::QuitMode::LastWindowClosed).run(
         move |cx: &mut App| {
@@ -25,7 +32,7 @@ fn main() {
                 ..WindowOptions::default()
             };
             let window = cx.open_window(options, |window, cx| {
-                let app = cx.new(|cx| Treeasure::new(folder, cx));
+                let app = cx.new(|cx| Treeasure::new(folder, settings, cx));
                 app.focus_handle(cx).focus(window, cx);
                 app
             });

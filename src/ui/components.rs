@@ -63,6 +63,31 @@ impl Button {
     }
 }
 
+pub fn checkbox(id: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {
+    let (color, mark) = if checked { (theme::ACCENT, "✓") } else { (theme::RAISED, "") };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_sm()
+        .cursor_pointer()
+        .child(
+            div()
+                .size(px(16.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(theme::BORDER))
+                .bg(rgb(color))
+                .text_xs()
+                .child(mark),
+        )
+        .child(label)
+}
+
 /// A horizontal bar filled from 0 to 1.
 pub fn progress_bar(fraction: f32, color: u32) -> Div {
     div()

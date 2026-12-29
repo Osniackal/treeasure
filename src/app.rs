@@ -9,11 +9,15 @@ use gpui::{
     Render, Task, Window, actions, div, prelude::*, rgb,
 };
 use treeasure_core::browse::Browse;
+use treeasure_core::paths::home;
 use treeasure_core::progress::ScanProgress;
 use treeasure_core::scan::{Cache, ScanOptions, scan};
+use treeasure_core::settings::Settings;
 use treeasure_core::volumes::{self, Volume};
+use treeasure_core::wsl;
 
 use crate::ui::browser::Browser;
+use crate::ui::platform::shortcut;
 use crate::ui::{browser, scanning, theme, welcome};
 
 actions!(treeasure, [Quit, OpenFolder, Rescan, FullRescan]);
@@ -24,11 +28,11 @@ pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(33);
 pub fn bind_actions(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-w", Quit, None),
-        KeyBinding::new("cmd-o", OpenFolder, None),
-        KeyBinding::new("cmd-r", Rescan, None),
-        KeyBinding::new("shift-cmd-r", FullRescan, None),
+        KeyBinding::new(shortcut!("q"), Quit, None),
+        KeyBinding::new(shortcut!("w"), Quit, None),
+        KeyBinding::new(shortcut!("o"), OpenFolder, None),
+        KeyBinding::new(shortcut!("r"), Rescan, None),
+        KeyBinding::new(shortcut!("shift-r"), FullRescan, None),
     ]);
     browser::bind_keys(cx);
     cx.set_menus([
@@ -57,26 +61,32 @@ impl Drop for ScanJob {
 }
 
 enum Screen {
-    Welcome { volumes: Vec<Volume>, error: Option<String> },
+    Welcome { volumes: Vec<Volume>, has_wsl: bool, error: Option<String> },
     Scanning(ScanJob),
     Browsing(Entity<Browser>),
 }
 
 pub struct Treeasure {
     screen: Screen,
+    welcome_task: Option<Task<()>>,
     last_root: Option<PathBuf>,
+    settings: Settings,
     focus: FocusHandle,
 }
 
 impl Treeasure {
-    pub fn new(folder: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(folder: Option<PathBuf>, settings: Settings, cx: &mut Context<Self>) -> Self {
         let mut app = Self {
-            screen: Screen::Welcome { volumes: volumes::list(), error: None },
+            screen: Screen::Welcome { volumes: Vec::new(), has_wsl: false, error: None },
+            welcome_task: None,
             last_root: None,
+            settings,
             focus: cx.focus_handle(),
         };
         if let Some(folder) = folder {
             app.start_scan(folder, cx);
+        } else {
+            app.show_welcome(None, cx);
         }
         app
     }
@@ -94,10 +104,12 @@ impl Treeasure {
 
     fn scan(&mut self, root: PathBuf, cache: Cache, cx: &mut Context<Self>) {
         let progress = Arc::new(ScanProgress::default());
+        let wsl_files = self.settings.wsl_files;
         let work = cx.background_spawn({
             let (root, progress) = (root.clone(), progress.clone());
             async move {
-                let options = ScanOptions { cache: Some(cache), ..ScanOptions::default() };
+                let options =
+                    ScanOptions { cache: Some(cache), wsl_files, ..ScanOptions::default() };
                 let Some(mut scan) = scan(&root, &options, &progress)? else {
                     return Ok((None, None));
                 };
@@ -121,6 +133,7 @@ impl Treeasure {
             });
             this.update(cx, |this, cx| this.finish_scan(result, cx)).ok();
         });
+        self.welcome_task = None;
         self.last_root = Some(root.clone());
         self.screen =
             Screen::Scanning(ScanJob { root, progress, started: Instant::now(), _task: task });
@@ -143,7 +156,28 @@ impl Treeasure {
     }
 
     pub fn show_welcome(&mut self, error: Option<String>, cx: &mut Context<Self>) {
-        self.screen = Screen::Welcome { volumes: volumes::list(), error };
+        self.screen = Screen::Welcome { volumes: Vec::new(), has_wsl: false, error };
+        let work = cx.background_spawn(async { (volumes::list(), !wsl::distros().is_empty()) });
+        self.welcome_task = Some(cx.spawn(async move |this, cx| {
+            let (drives, available) = work.await;
+            this.update(cx, |this, cx| {
+                if let Screen::Welcome { volumes, has_wsl, .. } = &mut this.screen {
+                    *volumes = drives;
+                    *has_wsl = available;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Applies to the next scan.
+    pub fn toggle_wsl_files(&mut self, cx: &mut Context<Self>) {
+        self.settings.wsl_files = !self.settings.wsl_files;
+        let settings = self.settings.clone();
+        // If it cannot be saved, it still applies until the app is closed.
+        cx.background_spawn(async move { settings.save(&home()).ok() }).detach();
         cx.notify();
     }
 
@@ -190,10 +224,6 @@ impl Treeasure {
     }
 }
 
-pub fn home() -> PathBuf {
-    std::env::home_dir().unwrap_or_default()
-}
-
 /// Redraws a view until it is gone or the calling task is dropped.
 pub async fn redraw_regularly<T: 'static>(view: gpui::WeakEntity<T>, cx: &mut gpui::AsyncApp) {
     loop {
@@ -214,8 +244,9 @@ impl Render for Treeasure {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let browsing = matches!(self.screen, Screen::Browsing(_));
         let screen = match &self.screen {
-            Screen::Welcome { volumes, error } => {
-                welcome::render(volumes, error.as_deref(), cx).into_any_element()
+            Screen::Welcome { volumes, has_wsl, error } => {
+                let wsl_files = has_wsl.then_some(self.settings.wsl_files);
+                welcome::render(volumes, wsl_files, error.as_deref(), cx).into_any_element()
             }
             Screen::Scanning(job) => scanning::render(job, cx).into_any_element(),
             Screen::Browsing(browser) => div()

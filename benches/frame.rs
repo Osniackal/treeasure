@@ -9,6 +9,7 @@ fn main() {
 
     use gpui::{AppContext, VisualTestAppContext, px, size};
     use treeasure::app::Treeasure;
+    use treeasure_core::settings::Settings;
 
     const FRAMES: usize = 300;
 
@@ -16,7 +17,7 @@ fn main() {
     let mut cx = VisualTestAppContext::new(gpui_platform::current_platform(false));
     let window = cx
         .open_offscreen_window(size(px(1600.0), px(1000.0)), |_, cx| {
-            cx.new(|cx| Treeasure::new(Some(folder.into()), cx))
+            cx.new(|cx| Treeasure::new(Some(folder.into()), Settings::default(), cx))
         })
         .unwrap();
     cx.run_until_parked();

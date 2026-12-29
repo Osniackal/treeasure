@@ -2,7 +2,7 @@
 
 use gpui::{Context, Div, div, prelude::*, rgb};
 use treeasure_core::browse::DeletePlan;
-use treeasure_core::delete::Method;
+use treeasure_core::delete::{Method, TRASH};
 use treeasure_core::format;
 
 use super::browser::{Browser, DeleteJob};
@@ -29,11 +29,17 @@ pub fn confirm(plan: &DeletePlan, cx: &mut Context<Browser>) -> impl IntoElement
         let text = format!("Protected, will be kept: {}", path.display());
         path_label(text).text_color(rgb(theme::WARNING))
     });
-    let explanation = match (possible, plan.in_trash) {
-        (false, _) => "Your system or account depends on it. You can still delete things inside.",
-        (true, true) => "This includes items from the Trash, so it cannot be undone.",
-        (true, false) => {
-            "Items in the Trash can be put back, but take up space until you empty it."
+    let explanation = match (possible, plan.in_trash, plan.in_wsl) {
+        (false, ..) => {
+            "Your system or account depends on it. You can still delete things inside.".to_owned()
+        }
+        (true, _, true) => {
+            "This includes files in WSL, which has no Recycle Bin, so it cannot be undone."
+                .to_owned()
+        }
+        (true, true, _) => format!("This includes items from the {TRASH}, so it cannot be undone."),
+        (true, false, false) => {
+            format!("Items in the {TRASH} can be put back, but take up space until you empty it.")
         }
     };
 
@@ -74,12 +80,17 @@ pub fn confirm(plan: &DeletePlan, cx: &mut Context<Browser>) -> impl IntoElement
                             })),
                         )
                     })
-                    .when(possible && !plan.in_trash, |row| {
+                    .when(plan.can_use_trash(), |row| {
                         row.child(
-                            button("dialog-trash", "Move to Trash", ButtonStyle::Primary, true)
-                                .on_press(cx.listener(|this, _, _, cx| {
-                                    this.start_delete(Method::Trash, cx);
-                                })),
+                            button(
+                                "dialog-trash",
+                                format!("Move to {TRASH}"),
+                                ButtonStyle::Primary,
+                                true,
+                            )
+                            .on_press(cx.listener(|this, _, _, cx| {
+                                this.start_delete(Method::Trash, cx);
+                            })),
                         )
                     }),
             ),
@@ -90,9 +101,9 @@ pub fn deleting(job: &DeleteJob) -> impl IntoElement + use<> {
     let progress = job.progress.clone();
     let cancelled = progress.cancel.is_cancelled();
     let title = match job.method {
-        _ if cancelled => "Stopping…",
-        Method::Trash => "Moving to the Trash…",
-        Method::Permanent => "Deleting…",
+        _ if cancelled => "Stopping…".to_owned(),
+        Method::Trash => format!("Moving to the {TRASH}…"),
+        Method::Permanent => "Deleting…".to_owned(),
     };
     let count = format!(
         "{} of {}",

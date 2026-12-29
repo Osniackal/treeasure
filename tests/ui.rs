@@ -26,6 +26,7 @@ mod macos {
     use treeasure::ui::sidebar::Tab;
     use treeasure_core::browse::Browse;
     use treeasure_core::composition::Filter;
+    use treeasure_core::settings::Settings;
     use treeasure_core::{Group, NodeId};
 
     struct Session {
@@ -42,7 +43,7 @@ mod macos {
             let folder = folder.to_owned();
             let window = cx
                 .open_offscreen_window(size(px(1280.0), px(800.0)), |window, cx| {
-                    let app = cx.new(|cx| Treeasure::new(Some(folder), cx));
+                    let app = cx.new(|cx| Treeasure::new(Some(folder), Settings::default(), cx));
                     app.focus_handle(cx).focus(window, cx);
                     app
                 })

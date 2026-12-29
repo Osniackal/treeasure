@@ -9,15 +9,16 @@ use gpui::{
     actions, anchored, deferred, div, prelude::*, px, rgb,
 };
 use treeasure_core::browse::{Browse, DeletePlan};
-use treeasure_core::delete::{self, Method, Outcome};
+use treeasure_core::delete::{self, Method, Outcome, TRASH};
 use treeasure_core::progress::DeleteProgress;
 use treeasure_core::treemap::{self as layout, Tile};
 use treeasure_core::{NodeId, format, volumes};
 
 use super::components::{ButtonStyle, button, path_label, tooltip};
 use super::composition::Highlight;
+use super::platform::shortcut;
 use super::sidebar::Tab;
-use super::{composition, dialog, sidebar, theme, treemap};
+use super::{composition, dialog, platform, sidebar, theme, treemap};
 use crate::app::{Treeasure, redraw_regularly};
 
 actions!(
@@ -43,13 +44,13 @@ const CONTEXT: &str = "Browser";
 pub fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
     cx.bind_keys([
-        KeyBinding::new("cmd-down", ZoomIn, context),
-        KeyBinding::new("cmd-=", ZoomIn, context),
-        KeyBinding::new("cmd-up", ZoomOut, context),
-        KeyBinding::new("cmd--", ZoomOut, context),
-        KeyBinding::new("cmd-shift-r", Reveal, context),
-        KeyBinding::new("cmd-c", CopyPath, context),
-        KeyBinding::new("cmd-backspace", Delete, context),
+        KeyBinding::new(shortcut!("down"), ZoomIn, context),
+        KeyBinding::new(shortcut!("="), ZoomIn, context),
+        KeyBinding::new(shortcut!("up"), ZoomOut, context),
+        KeyBinding::new(shortcut!("-"), ZoomOut, context),
+        KeyBinding::new(platform::REVEAL_KEY, Reveal, context),
+        KeyBinding::new(shortcut!("c"), CopyPath, context),
+        KeyBinding::new(platform::DELETE_KEY, Delete, context),
         KeyBinding::new("escape", Dismiss, context),
         KeyBinding::new("enter", Confirm, context),
         KeyBinding::new("up", SelectPrevious, context),
@@ -65,7 +66,7 @@ pub fn menu() -> Menu {
         MenuItem::action("Zoom Out", ZoomOut),
         MenuItem::separator(),
         MenuItem::action("Open", Open),
-        MenuItem::action("Reveal in Finder", Reveal),
+        MenuItem::action(platform::REVEAL, Reveal),
         MenuItem::action("Copy Path", CopyPath),
         MenuItem::separator(),
         MenuItem::action("Delete…", Delete),
@@ -157,7 +158,7 @@ impl Browser {
         Some(tile.node)
     }
 
-    /// Selects a node on behalf of a click: on its own, or with ⇧ or ⌘ in addition to others.
+    /// Selects a node on behalf of a click: on its own, or with ⇧ or ⌘ (Ctrl on Windows) in addition to others.
     /// `order` lists the nodes displayed where the click happened, for selecting a range of them.
     pub fn click(
         &mut self,
@@ -169,7 +170,7 @@ impl Browser {
         if modifiers.shift {
             let order = order(self);
             self.browse.select_range(node, &order);
-        } else if modifiers.platform {
+        } else if modifiers.secondary(cx) {
             self.browse.toggle_selected(node);
         } else {
             self.browse.select(node);
@@ -267,7 +268,7 @@ impl Browser {
 
     /// Enter only ever confirms the recoverable choice.
     fn confirm(&mut self, cx: &mut Context<Self>) {
-        if self.plan.as_ref().is_some_and(|plan| !plan.in_trash) {
+        if self.plan.as_ref().is_some_and(DeletePlan::can_use_trash) {
             self.start_delete(Method::Trash, cx);
         }
     }
@@ -281,16 +282,24 @@ impl Browser {
         let progress = Arc::new(DeleteProgress::new(total));
         let work = cx.background_spawn({
             let (progress, home) = (progress.clone(), self.browse.home().to_owned());
-            async move { delete::delete(&plan.targets, method, &home, &progress) }
+            let targets = plan.targets.clone();
+            let root = self.browse.tree().root_path().to_owned();
+            let check_space = method == Method::Permanent && !plan.in_wsl;
+            async move {
+                let outcomes = delete::delete(&targets, method, &home, &progress);
+                let free =
+                    check_space.then(|| volumes::space(&root)).flatten().map(|(_, free)| free);
+                (outcomes, free)
+            }
         });
         let task = cx.spawn(async move |this, cx| {
             let redraw = cx.spawn({
                 let this = this.clone();
                 async move |cx| redraw_regularly(this, cx).await
             });
-            let outcomes = work.await;
+            let (outcomes, free) = work.await;
             drop(redraw);
-            this.update(cx, |this, cx| this.finish_delete(&plan.nodes, &outcomes, method, cx)).ok();
+            this.update(cx, |this, cx| this.finish_delete(&plan, &outcomes, method, free, cx)).ok();
         });
         self.message = None;
         self.job = Some(DeleteJob { progress, method, _task: task });
@@ -299,22 +308,25 @@ impl Browser {
 
     fn finish_delete(
         &mut self,
-        nodes: &[NodeId],
+        plan: &DeletePlan,
         outcomes: &[Outcome],
         method: Method,
+        free: Option<u64>,
         cx: &mut Context<Self>,
     ) {
-        let removed = format::bytes(self.browse.apply_outcomes(nodes, outcomes));
+        let removed = format::bytes(self.browse.apply_outcomes(&plan.nodes, outcomes));
         self.message = Some(match unfinished(outcomes) {
             Some(problem) => Message { text: problem, is_error: true },
             None => {
                 let text = match method {
                     Method::Trash => {
-                        format!("Moved {removed} to the Trash. Empty the Trash to free the space.")
+                        format!("Moved {removed} to the {TRASH}. Empty it to free the space.")
                     }
+                    Method::Permanent if plan.in_wsl => format!(
+                        "Deleted {removed}. Virtual disks of WSL keep their size until you compact them."
+                    ),
                     Method::Permanent => {
-                        let free = volumes::space(self.browse.tree().root_path());
-                        let free = free.map_or(String::new(), |(_, free)| {
+                        let free = free.map_or(String::new(), |free| {
                             format!(" {} are available now.", format::bytes(free))
                         });
                         format!("Deleted {removed}.{free}")
@@ -376,7 +388,7 @@ impl Browser {
         let items: [(&'static str, Command); 5] = [
             ("Zoom in", Browser::zoom_in),
             ("Open", Browser::open),
-            ("Reveal in Finder", Browser::reveal),
+            (platform::REVEAL, Browser::reveal),
             ("Copy path", Browser::copy_paths),
             ("Delete…", Browser::ask_to_delete),
         ];
@@ -566,17 +578,17 @@ pub fn navigation(browser: &Entity<Browser>, cx: &mut Context<Treeasure>) -> Div
         .child(
             button("rescan", "Rescan", ButtonStyle::Normal, idle)
                 .on_press(cx.listener(|this, _, _, cx| this.rescan(cx)))
-                .tooltip(tooltip("⌘R")),
+                .tooltip(tooltip(platform::RESCAN_HINT)),
         )
         .child(
             button("zoom-out", "Zoom out", ButtonStyle::Normal, zoomed && idle)
                 .on_press(on_browser(Browser::zoom_out))
-                .tooltip(tooltip("⌘↑")),
+                .tooltip(tooltip(platform::ZOOM_OUT_HINT)),
         )
         .child(
             button("zoom-in", "Zoom in", ButtonStyle::Normal, has_selection)
                 .on_press(on_browser(Browser::zoom_in))
-                .tooltip(tooltip("⌘↓ or double-click")),
+                .tooltip(tooltip(platform::ZOOM_IN_HINT)),
         )
         .child(
             div()
@@ -591,12 +603,12 @@ pub fn navigation(browser: &Entity<Browser>, cx: &mut Context<Treeasure>) -> Div
         .child(
             button("reveal", "Reveal", ButtonStyle::Normal, has_selection)
                 .on_press(on_browser(Browser::reveal))
-                .tooltip(tooltip("Show in Finder  ⇧⌘R")),
+                .tooltip(tooltip(platform::REVEAL_HINT)),
         )
         .child(
             button("delete", "Delete…", ButtonStyle::Danger, has_selection)
                 .on_press(on_browser(Browser::ask_to_delete))
-                .tooltip(tooltip("⌘⌫")),
+                .tooltip(tooltip(platform::DELETE_HINT)),
         )
 }
 

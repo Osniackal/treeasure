@@ -5,6 +5,7 @@ pub mod components;
 mod composition;
 mod cushion;
 pub mod dialog;
+pub mod platform;
 pub mod scanning;
 pub mod sidebar;
 pub mod theme;

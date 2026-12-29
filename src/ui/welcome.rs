@@ -2,17 +2,20 @@
 
 use gpui::{Context, div, prelude::*, px, rgb};
 use treeasure_core::format;
+use treeasure_core::paths::home;
 use treeasure_core::volumes::Volume;
 
-use super::components::{ButtonStyle, button, progress_bar};
+use super::components::{ButtonStyle, button, checkbox, progress_bar};
 use super::theme;
-use crate::app::{Treeasure, home};
+use crate::app::Treeasure;
 
 /// Above this share of used space, a volume is shown as nearly full.
 const NEARLY_FULL: f32 = 0.9;
 
+/// `wsl_files` is the setting of that name, or `None` if there is no WSL.
 pub fn render(
     volumes: &[Volume],
+    wsl_files: Option<bool>,
     error: Option<&str>,
     cx: &mut Context<Treeasure>,
 ) -> impl IntoElement {
@@ -72,6 +75,16 @@ pub fn render(
                     this.child(div().text_color(rgb(theme::WARNING)).child(error.to_owned()))
                 })
                 .children(volumes)
+                .when_some(wsl_files, |this, on| {
+                    this.child(
+                        checkbox(
+                            "wsl-files",
+                            "Show files inside WSL instead of its virtual disk",
+                            on,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_wsl_files(cx))),
+                    )
+                })
                 .child(
                     div()
                         .pt_2()

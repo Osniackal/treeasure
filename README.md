@@ -1,9 +1,11 @@
-# Treeasure
+# Treeasure ![AI slop | artisanal](https://img.shields.io/badge/AI%20slop-artisanal-7653c6)
 
 Treeasure is a **macOS-only app for finding large files and freeing up disk space**.
 
 Scan a disk or folder to see a map of your files called a *treemap*. Files that use more disk
 space appear as larger rectangles. Colors show file types.
+
+*Another piece of AI slop to help you find all the other AI slop on your disk.*
 
 ## How to use it
 

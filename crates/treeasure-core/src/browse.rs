@@ -8,6 +8,7 @@ use crate::composition::Composition;
 use crate::delete::{Outcome, Target, is_in_trash, is_protected};
 use crate::scan::Scan;
 use crate::tree::{NodeId, Tree};
+use crate::wsl;
 
 const LARGEST_FILES: usize = 500;
 
@@ -28,6 +29,15 @@ pub struct DeletePlan {
     pub protected: Vec<PathBuf>,
     /// Whether an item is in the Trash already, leaving permanent deletion as the only option.
     pub in_trash: bool,
+    /// Whether an item is in WSL, which has no Recycle Bin.
+    pub in_wsl: bool,
+}
+
+impl DeletePlan {
+    /// Whether the items can be moved to the Trash instead of deleting them permanently.
+    pub fn can_use_trash(&self) -> bool {
+        !self.targets.is_empty() && !self.in_trash && !self.in_wsl
+    }
 }
 
 pub struct Browse {
@@ -319,16 +329,21 @@ impl Browse {
             size: 0,
             protected: Vec::new(),
             in_trash: false,
+            in_wsl: false,
         };
         let mut nodes = self.tree.outermost(self.selection.iter().copied());
         nodes.sort_by_key(|id| std::cmp::Reverse(self.tree.size(*id)));
         for node in nodes {
             let path = self.tree.path(node);
-            if node == NodeId::ROOT || is_protected(&path, &self.home) {
+            if node == NodeId::ROOT
+                || self.tree.holds_mount(node)
+                || is_protected(&path, &self.home)
+            {
                 plan.protected.push(path);
                 continue;
             }
             plan.in_trash |= is_in_trash(&path, &self.home);
+            plan.in_wsl |= wsl::locate(&path).is_some();
             plan.size += self.tree.size(node);
             plan.targets.push(Target { path, files: self.tree.files(node) });
             plan.nodes.push(node);
@@ -366,6 +381,8 @@ mod tests {
     use super::*;
     use crate::tree::testing::tree;
 
+    const HOME: &str = if cfg!(windows) { r"C:\Users\me" } else { "/Users/me" };
+
     fn browse() -> Browse {
         let files = [
             ("Documents/old/a.pdf", 300),
@@ -374,16 +391,16 @@ mod tests {
             (".Trash/junk", 50),
         ];
         let scan = Scan {
-            tree: tree("/Users/me", &files),
+            tree: tree(HOME, &files),
             unreadable: Vec::new(),
             snapshot: None,
             from_cache: false,
         };
-        Browse::new(scan, PathBuf::from("/Users/me"))
+        Browse::new(scan, PathBuf::from(HOME))
     }
 
     fn find(browse: &Browse, path: &str) -> NodeId {
-        browse.tree().find(&Path::new("/Users/me").join(path)).unwrap()
+        browse.tree().find(&Path::new(HOME).join(path)).unwrap()
     }
 
     fn row_names(browse: &Browse) -> Vec<&str> {
@@ -444,7 +461,7 @@ mod tests {
             browse.toggle_selected(find(&browse, path));
         }
         let plan = browse.plan_delete();
-        assert_eq!(plan.protected, [PathBuf::from("/Users/me/Documents")]);
+        assert_eq!(plan.protected, [Path::new(HOME).join("Documents")]);
         assert_eq!(plan.nodes, [find(&browse, "film.mov")]);
         assert_eq!(plan.size, 900);
         assert!(!plan.in_trash);
@@ -455,8 +472,9 @@ mod tests {
         assert_eq!(browse.selected_size(), 300);
         assert_eq!(browse.plan_delete().targets.len(), 1);
 
+        // Windows has its Recycle Bin elsewhere.
         browse.select(find(&browse, ".Trash/junk"));
-        assert!(browse.plan_delete().in_trash);
+        assert_eq!(browse.plan_delete().in_trash, !cfg!(windows));
     }
 
     #[test]

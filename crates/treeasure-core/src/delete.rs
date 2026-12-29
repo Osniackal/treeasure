@@ -1,5 +1,6 @@
 //! Moving to the Trash and permanent deletion, with progress and guard rails.
 
+use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,7 +8,12 @@ use std::sync::Mutex;
 
 use rayon::prelude::*;
 
+use crate::paths;
 use crate::progress::DeleteProgress;
+use crate::wsl;
+
+/// What the system calls the place where deleted files go.
+pub const TRASH: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -33,6 +39,7 @@ pub enum Outcome {
 }
 
 /// Folders that must survive, though their content may be deleted.
+#[cfg(not(windows))]
 const PROTECTED: [&str; 14] = [
     "/",
     "/Applications",
@@ -50,8 +57,10 @@ const PROTECTED: [&str; 14] = [
     "/usr",
 ];
 /// Folders that must survive together with their content.
+#[cfg(not(windows))]
 const PROTECTED_CONTENT: [&str; 7] =
     ["/System", "/bin", "/sbin", "/dev", "/usr/bin", "/usr/lib", "/usr/sbin"];
+#[cfg(not(windows))]
 const PROTECTED_IN_HOME: [&str; 12] = [
     "",
     ".Trash",
@@ -67,19 +76,173 @@ const PROTECTED_IN_HOME: [&str; 12] = [
     "Pictures",
 ];
 
+/// The same for Windows, in lower case and relative to the root of any drive: Windows may be
+/// installed on another one than `C:`, and there may be several installations.
+#[cfg(windows)]
+const PROTECTED: [&str; 11] = [
+    "",
+    "$recycle.bin",
+    "documents and settings",
+    "hiberfil.sys",
+    "pagefile.sys",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "programdata/microsoft",
+    "swapfile.sys",
+    "users",
+];
+#[cfg(windows)]
+const PROTECTED_CONTENT: [&str; 8] = [
+    "boot",
+    "bootmgr",
+    "efi",
+    "program files/windowsapps",
+    "programdata/microsoft/windows",
+    "recovery",
+    "system volume information",
+    "windows",
+];
+#[cfg(windows)]
+const PROTECTED_IN_HOME: [&str; 21] = [
+    "",
+    "appdata",
+    "appdata/local",
+    "appdata/local/microsoft",
+    "appdata/local/microsoft/windows",
+    "appdata/local/packages",
+    "appdata/local/programs",
+    "appdata/locallow",
+    "appdata/roaming",
+    "appdata/roaming/microsoft",
+    "desktop",
+    "documents",
+    "downloads",
+    "music",
+    "ntuser.dat",
+    "onedrive",
+    "onedrive/desktop",
+    "onedrive/documents",
+    "onedrive/pictures",
+    "pictures",
+    "videos",
+];
+
 /// Whether deleting `path` would break the system or the user's account.
 pub fn is_protected(path: &Path, home: &Path) -> bool {
+    // A lossy scan name could refer to a different file with a literal replacement character.
+    if path.to_str().is_none_or(|name| name.contains(char::REPLACEMENT_CHARACTER)) {
+        return true;
+    }
+    // Could lead anywhere. Scans never return such paths.
+    if path.components().any(|part| part == std::path::Component::ParentDir) {
+        return true;
+    }
+    if let Some((_, inside)) = wsl::locate(path) {
+        return is_protected_in_linux(&inside);
+    }
+    let (path, home) = (comparable(path), comparable(home));
     !path.is_absolute()
-        || PROTECTED.iter().any(|protected| path == Path::new(protected))
-        || PROTECTED_CONTENT.iter().any(|protected| path.starts_with(protected))
-        || PROTECTED_IN_HOME.iter().any(|protected| path == home.join(protected))
+        || PROTECTED.iter().any(|protected| within_volume(&path) == Path::new(protected))
+        || PROTECTED_CONTENT.iter().any(|protected| within_volume(&path).starts_with(protected))
+        || PROTECTED_IN_HOME.iter().any(|protected| *path == home.join(protected))
         // Anything that contains the home folder.
-        || home.starts_with(path)
+        || home.starts_with(&path)
+}
+
+/// Folders of Linux that must survive, though their content may be deleted.
+const PROTECTED_IN_LINUX: [&str; 17] = [
+    "",
+    "home",
+    "opt",
+    "root",
+    "snap",
+    "srv",
+    "tmp",
+    "usr",
+    "usr/local",
+    "usr/share",
+    "usr/src",
+    "var",
+    "var/cache",
+    "var/lib",
+    "var/log",
+    "var/snap",
+    "var/tmp",
+];
+/// Folders of Linux that must survive together with their content. The drives of Windows are in `mnt`.
+const PROTECTED_CONTENT_IN_LINUX: [&str; 22] = [
+    "bin",
+    "boot",
+    "dev",
+    "etc",
+    "init",
+    "lib",
+    "lib32",
+    "lib64",
+    "libx32",
+    "media",
+    "mnt",
+    "proc",
+    "run",
+    "sbin",
+    "sys",
+    "usr/bin",
+    "usr/lib",
+    "usr/lib32",
+    "usr/lib64",
+    "usr/libexec",
+    "usr/sbin",
+    "var/lib/dpkg",
+];
+
+fn is_protected_in_linux(path: &str) -> bool {
+    let path = path.trim_start_matches('/');
+    let is_home = path.strip_prefix("home/").is_some_and(|user| !user.contains('/'));
+    let is_within = |folder: &str| {
+        path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    is_home
+        || PROTECTED_IN_LINUX.contains(&path)
+        || PROTECTED_CONTENT_IN_LINUX.iter().any(|protected| is_within(protected))
+}
+
+#[cfg(not(windows))]
+fn comparable(path: &Path) -> Cow<'_, Path> {
+    path.into()
+}
+
+/// Windows ignores case, and has two spellings for absolute paths.
+#[cfg(windows)]
+fn comparable(path: &Path) -> Cow<'_, Path> {
+    PathBuf::from(paths::ordinary(path).to_string_lossy().to_lowercase()).into()
+}
+
+/// The form in which the lists of protected paths are written.
+#[cfg(not(windows))]
+fn within_volume(path: &Path) -> &Path {
+    path
+}
+
+/// The form in which the lists of protected paths are written: without the drive.
+#[cfg(windows)]
+fn within_volume(path: &Path) -> &Path {
+    let mut components = path.components();
+    // The prefix, such as `C:`, and the separator after it.
+    components.by_ref().take(2).for_each(drop);
+    components.as_path()
 }
 
 /// Whether the item is in the user's Trash, and can therefore only be deleted permanently.
+#[cfg(not(windows))]
 pub fn is_in_trash(path: &Path, home: &Path) -> bool {
     path.starts_with(home.join(".Trash"))
+}
+
+/// Whether the item is in the Recycle Bin of its drive, and can therefore only be deleted permanently.
+#[cfg(windows)]
+pub fn is_in_trash(path: &Path, _home: &Path) -> bool {
+    within_volume(&comparable(path)).starts_with("$recycle.bin")
 }
 
 /// Deletes the targets one after the other and reports what happened to each, in order.
@@ -98,7 +261,12 @@ pub fn delete(
         if is_protected(&target.path, home) {
             return Outcome::Failed("This item is protected".to_owned());
         }
+        let in_wsl = wsl::locate(&target.path);
         match method {
+            Method::Trash if in_wsl.is_some() => {
+                progress.add(target.files);
+                Outcome::Failed("WSL has no Recycle Bin".to_owned())
+            }
             Method::Trash => {
                 let outcome = match move_to_trash(&target.path) {
                     Ok(()) => Outcome::Deleted,
@@ -107,7 +275,10 @@ pub fn delete(
                 progress.add(target.files);
                 outcome
             }
-            Method::Permanent => delete_permanently(&target.path, progress),
+            Method::Permanent if let Some((distro, path)) = &in_wsl => {
+                wsl::delete(distro, path, progress)
+            }
+            Method::Permanent => delete_permanently(&paths::verbatim(&target.path), progress),
         }
     };
     targets.iter().map(delete_one).collect()
@@ -122,7 +293,7 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
         // The default asks Finder through AppleScript, which is slow and needs a permission.
         context.set_delete_method(DeleteMethod::NsFileManager);
     }
-    context.delete(path).map_err(|error| error.to_string())
+    context.delete(paths::verbatim(path).as_ref()).map_err(|error| error.to_string())
 }
 
 /// Deletes a file or folder, never following symlinks.
@@ -130,13 +301,13 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
 /// `fs::remove_dir_all` would neither report progress nor allow cancelling. This goes down level by
 /// level, deleting files in parallel, and then removes the emptied folders from the bottom up.
 fn delete_permanently(path: &Path, progress: &DeleteProgress) -> Outcome {
-    let is_dir = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata.is_dir(),
+    let file_type = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata.file_type(),
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    if !is_dir {
+    if !file_type.is_dir() {
         progress.add(1);
-        return match fs::remove_file(path) {
+        return match remove_file(path, file_type) {
             Ok(()) => Outcome::Deleted,
             Err(error) => Outcome::Failed(error.to_string()),
         };
@@ -146,7 +317,8 @@ fn delete_permanently(path: &Path, progress: &DeleteProgress) -> Outcome {
     let report = |path: &Path, error: io::Error| {
         if error.kind() != io::ErrorKind::NotFound {
             let mut first_error = first_error.lock().unwrap();
-            first_error.get_or_insert_with(|| format!("{}: {error}", path.display()));
+            first_error
+                .get_or_insert_with(|| format!("{}: {error}", paths::ordinary(path).display()));
         }
     };
 
@@ -169,7 +341,7 @@ fn delete_permanently(path: &Path, progress: &DeleteProgress) -> Outcome {
     // Folders that still hold something are the consequence of an error reported above.
     for level in levels.iter().rev() {
         level.par_iter().for_each(|dir| {
-            if let Err(error) = fs::remove_dir(dir) {
+            if let Err(error) = remove_empty_folder(dir) {
                 report(dir, error);
             }
         });
@@ -178,6 +350,34 @@ fn delete_permanently(path: &Path, progress: &DeleteProgress) -> Outcome {
         None => Outcome::Deleted,
         Some(error) => Outcome::Failed(error),
     }
+}
+
+/// Deletes anything but a real folder.
+fn remove_file(path: &Path, file_type: fs::FileType) -> io::Result<()> {
+    // On Windows, links to folders and junctions have to be deleted like folders. This does not
+    // affect what they point to.
+    #[cfg(windows)]
+    if std::os::windows::fs::FileTypeExt::is_symlink_dir(&file_type) {
+        return fs::remove_dir(path);
+    }
+    let _ = file_type;
+    fs::remove_file(path)
+}
+
+fn remove_empty_folder(path: &Path) -> io::Result<()> {
+    let result = fs::remove_dir(path);
+    // Windows refuses to delete read-only folders, though not read-only files.
+    #[cfg(windows)]
+    if matches!(&result, Err(error) if error.kind() == io::ErrorKind::PermissionDenied) {
+        let mut permissions = fs::symlink_metadata(path)?.permissions();
+        if permissions.readonly() {
+            #[expect(clippy::permissions_set_readonly_false, reason = "only a concern on Unix")]
+            permissions.set_readonly(false);
+            fs::set_permissions(path, permissions)?;
+            return fs::remove_dir(path);
+        }
+    }
+    result
 }
 
 /// Deletes the files directly in `dir` and returns its subfolders.
@@ -192,11 +392,12 @@ fn delete_files(
             return Ok(Vec::new());
         }
         let entry = entry?;
-        if entry.file_type()?.is_dir() {
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
             subdirs.push(entry.path());
             continue;
         }
-        if let Err(error) = fs::remove_file(entry.path()) {
+        if let Err(error) = remove_file(&entry.path(), file_type) {
             report(&entry.path(), error);
         }
         progress.add(1);
@@ -208,12 +409,20 @@ fn delete_files(
 mod tests {
     use super::*;
 
-    const HOME: &str = "/Users/me";
+    const HOME: &str = if cfg!(windows) { r"C:\Users\me" } else { "/Users/me" };
 
     fn target(path: PathBuf, files: u64) -> Target {
         Target { path, files }
     }
 
+    #[test]
+    fn refuses_ambiguous_names_in_any_component() {
+        let home = Path::new(HOME);
+        assert!(is_protected(&home.join("a\u{fffd}/child"), home));
+        assert!(is_protected(&home.join("a\u{fffd}"), home));
+    }
+
+    #[cfg(not(windows))]
     #[test]
     fn protects_important_folders_but_not_their_disposable_content() {
         let protected = |path: &str| is_protected(Path::new(path), Path::new(HOME));
@@ -240,6 +449,115 @@ mod tests {
         ] {
             assert!(!protected(path), "{path} should not be protected");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn protects_important_folders_of_windows() {
+        let protected = |path: &str| is_protected(Path::new(path), Path::new(HOME));
+        for path in [
+            r"C:\",
+            r"D:\",
+            r"\\server\share\",
+            r"C:\Users",
+            r"c:\users\ME",
+            r"\\?\C:\Users\me",
+            r"\\?\C:\Users\me\Documents",
+            r"C:/Users/me/AppData/Local",
+            r"C:\Users\me\OneDrive\Desktop",
+            r"C:\Windows\System32\drivers",
+            r"\\?\D:\WINDOWS\x",
+            r"C:\Program Files",
+            r"C:\pagefile.sys",
+            r"C:\$Recycle.Bin",
+            r"C:relative",
+            r"\Users\me\file",
+            r"relative\path",
+            "",
+        ] {
+            assert!(protected(path), "{path} should be protected");
+        }
+        for path in [
+            r"C:\Users\me\AppData\Local\Temp",
+            r"C:\Users\me\Documents\old",
+            r"C:\Users\melanie\file",
+            r"C:\Program Files\Old",
+            r"C:\Windows.old",
+            r"C:\$Recycle.Bin\S-1-5-21\$R123",
+            r"D:\Games",
+        ] {
+            assert!(!protected(path), "{path} should not be protected");
+        }
+        let in_trash = |path: &str| is_in_trash(Path::new(path), Path::new(HOME));
+        assert!(in_trash(r"D:\$RECYCLE.BIN\S-1-5-21\$R123"));
+        assert!(!in_trash(r"D:\folder\$RECYCLE.BIN"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn protects_important_folders_of_wsl() {
+        let protected = |path: &str| {
+            let path = format!(r"\\wsl.localhost\Ubuntu\{}", path.replace('/', "\\"));
+            is_protected(Path::new(&path), Path::new(HOME))
+        };
+        for path in
+            ["", "home", "home/me", "usr", "usr/bin/env", "etc/fstab", "mnt/c/Users", "root"]
+        {
+            assert!(protected(path), "{path} should be protected");
+        }
+        for path in ["home/me/x", "tmp/x", "var/cache/apt", "usr/local/x", "usr/library", "root/x"]
+        {
+            assert!(!protected(path), "{path} should not be protected");
+        }
+        assert!(is_protected(Path::new(r"\\wsl$\Ubuntu\etc"), Path::new(HOME)));
+    }
+
+    /// Junctions rather than symlinks, as creating those needs a privilege.
+    #[cfg(windows)]
+    #[test]
+    fn deletes_what_is_special_on_windows() {
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, doomed) = (temp.path().join("kept"), temp.path().join("doomed"));
+        fs::create_dir(&kept).unwrap();
+        fs::write(kept.join("file"), "x").unwrap();
+        fs::create_dir(&doomed).unwrap();
+        for link in [doomed.join("link"), temp.path().join("top")] {
+            let output = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([&link, &kept])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        }
+        // Read-only files and folders.
+        for path in [doomed.join("file"), doomed.join("folder")] {
+            if path.ends_with("file") {
+                fs::write(&path, "x").unwrap();
+            } else {
+                fs::create_dir(&path).unwrap();
+            }
+            let mut permissions = fs::metadata(&path).unwrap().permissions();
+            permissions.set_readonly(true);
+            fs::set_permissions(&path, permissions).unwrap();
+        }
+        // Without a verbatim path, this would delete its neighbour.
+        fs::write(temp.path().join("name"), "x").unwrap();
+        fs::write(paths::verbatim(&temp.path().join("name.")).as_ref(), "x").unwrap();
+
+        let targets = [
+            target(doomed.clone(), 2),
+            target(temp.path().join("top"), 1),
+            target(temp.path().join("name."), 1),
+        ];
+        let progress = DeleteProgress::new(4);
+        let outcomes = delete(&targets, Method::Permanent, Path::new(HOME), &progress);
+        assert_eq!(outcomes, [Outcome::Deleted, Outcome::Deleted, Outcome::Deleted]);
+        assert!(!doomed.exists());
+        assert!(kept.join("file").exists());
+        let mut rest: Vec<_> =
+            fs::read_dir(temp.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        rest.sort();
+        assert_eq!(rest, ["kept", "name"]);
     }
 
     #[test]

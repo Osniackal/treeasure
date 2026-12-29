@@ -1,31 +1,49 @@
 # freegui
 
-freegui shows what takes up space on your disk in an interactive treemap inspired by Disk Inventory X.
-You can move selected files to the Trash or delete them permanently after confirmation.
+freegui is a **macOS-only app for finding large files and freeing up disk space**.
 
-**Supported platform** — macOS only.
+Scan a disk or folder to see a map of your files called a *treemap*. Files that use more disk
+space appear as larger rectangles. Colors show file types.
+
+## How to use it
+
+1. Choose a disk or folder to scan.
+2. Click a rectangle to select a file, or browse the folder list. Double-click a folder to zoom in.
+3. Right-click a file to open it or show it in Finder.
+4. To free up space, select the files you no longer need and press **⌘⌫**. Review the selection
+   before you confirm. You can move files to the Trash or delete them permanently.
+
+Files in the Trash still take up space until you empty it.
+
+The bar below the map shows how much space each file type uses. Hover over a type to highlight
+matching files. Click to keep them highlighted.
 
 ## Build and run
 
-With Rust and Cargo installed, run these commands from the project directory.
+With Rust and Cargo installed, run the app from the project directory.
 
 ```sh
-cargo run --release                  # pick a volume or folder
-cargo run --release -- ~/Downloads   # scan a folder right away
-scripts/bundle-macos.sh              # build target/freegui.app
+cargo run --release
 ```
 
-## Usage
+To scan a folder right away, pass its path as an argument.
 
-macOS restricts access to some folders. To include them, allow the app Full Disk Access in
-System Settings › Privacy & Security.
+```sh
+cargo run --release -- ~/Downloads
+```
+
+To build a Mac app you can open from Finder, run `scripts/bundle-macos.sh`. The script creates
+`target/freegui.app`.
+
+## Controls
 
 | Input | Action |
 | --- | --- |
 | Click | Select |
 | ⌘-click | Add to the selection, or remove from it |
 | ⇧-click | Select everything up to here |
-| Double-click, ⌘↓ / ⌘↑ | Zoom in / out |
+| Double-click a folder or press ⌘↓ | Zoom in |
+| ⌘↑ | Zoom out |
 | Right-click | Open, reveal in Finder, copy path, delete |
 | ⌘⌫ | Delete the selection, after confirming |
 | Arrow keys | Move through the folder list |
@@ -33,12 +51,21 @@ System Settings › Privacy & Security.
 | ⌘O, ⌘R | Scan another folder, rescan |
 | ⇧⌘R | Rescan everything, without the cache |
 
-The results of the last three slow scans are kept in `~/Library/Caches/freegui`, up to a few hundred MB
-each. Scanning the same folder again then only reads what has changed.
+## Scans and privacy
 
-The bar below the treemap shows what the current folder consists of. Point at a type to highlight it,
-or click it to keep it highlighted. If there are many types, they are grouped, and pointing at a group
-opens a second bar with its types.
+macOS may block access to some folders. To include them, give freegui **Full Disk Access**
+in System Settings → Privacy & Security.
+
+To speed up repeat scans, freegui saves the results of up to three long scans in
+`~/Library/Caches/freegui`. Each can use a few hundred MB. Press **⇧⌘R** to scan everything
+again without using saved results.
+
+## Inspiration
+
+freegui was inspired by Tjark Derlien’s [Disk Inventory X](https://www.derlien.com/) for Mac
+and Bernhard Seifert’s [WinDirStat](https://windirstat.net/) for Windows.
+The idea of showing a folder list alongside a treemap goes back to
+[KDirStat](https://kdirstat.sourceforge.net/), which [inspired WinDirStat](https://windirstat.net/background.html).
 
 ## Development
 

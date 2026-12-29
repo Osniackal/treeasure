@@ -16,6 +16,10 @@ image = { version = "0.25.10", default-features = false }
 # `runtime_shaders` avoids needing Xcode's separately downloaded Metal toolchain.
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
 
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3.0.12"
+image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }
+
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
 gpui_platform = { version = "0.3.0", features = ["test-support"] }

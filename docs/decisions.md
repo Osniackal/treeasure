@@ -120,3 +120,8 @@ headers, and three things separate it:
   (`Steam › steamapps`). With a header each, chains of folders used most of the space for names.
 
 Tiny files that do not even fill one tile together leave their space to their larger siblings.
+
+## Composition bar in the UI test
+
+The legend can wrap differently depending on font metrics. The hover test uses the bottom edge
+of the rendered treemap to locate both bars, since fixed window coordinates can land in a gap.

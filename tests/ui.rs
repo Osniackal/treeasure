@@ -297,11 +297,14 @@ mod macos {
 
     fn look_into_composition(session: &mut Session) {
         // The largest group, video, is at the left. Its own bar opens above.
-        let overview = point(px(500.0), px(BAR_Y));
+        // The legend can wrap, moving both bars with the bottom edge of the treemap.
+        let browser = session.browser();
+        let edge = session.cx.read(|cx| browser.read(cx).treemap_bounds.bottom());
+        let overview = point(px(500.0), edge + px(17.0));
         session.hover(overview);
         session.draw("group");
         assert_eq!(session.highlighted(), Some(Filter::Group(Group::Video)));
-        session.hover(point(overview.x, px(DETAILS_Y)));
+        session.hover(point(overview.x, edge - px(17.0)));
         session.draw("group-details");
         assert!(
             matches!(session.highlighted(), Some(Filter::Kind(kind)) if kind.group() == Group::Video)
@@ -310,10 +313,6 @@ mod macos {
         session.draw("group-closed");
         assert_eq!(session.highlighted(), None);
     }
-
-    /// Vertical positions of the bars that show the composition.
-    const BAR_Y: f32 = 704.0;
-    const DETAILS_Y: f32 = 670.0;
 
     /// Position of the button in the dialog for two items.
     const DELETE_PERMANENTLY: (f32, f32) = (680.0, 480.0);

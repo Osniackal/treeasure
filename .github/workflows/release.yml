@@ -1,0 +1,54 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: cargo test --locked -p treeasure-core
+      - if: runner.os == 'Windows'
+        run: |
+          cargo build --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target/release/treeasure.exe Treeasure-Windows-x64.exe
+      - if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          scripts/bundle-macos.sh
+          ditto -c -k --keepParent target/Treeasure.app Treeasure-macOS-arm64.zip
+          unzip -t Treeasure-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: Treeasure-*.*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum Treeasure-Windows-x64.exe Treeasure-macOS-arm64.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Treeasure $GITHUB_REF_NAME" \
+            --notes "Download the EXE for Windows x64 or unzip the app for Apple silicon Macs. The Windows executable is unsigned. The macOS app is ad hoc signed and has not been notarized." \
+            Treeasure-Windows-x64.exe Treeasure-macOS-arm64.zip SHA256SUMS.txt

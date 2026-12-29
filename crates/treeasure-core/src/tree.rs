@@ -77,6 +77,15 @@ pub struct Tree {
     names: String,
     nodes: Vec<Node>,
     order: Vec<NodeId>,
+    mounts: Vec<Mount>,
+}
+
+/// A folder whose content is shown here, but belongs to a file system with paths of its own.
+struct Mount {
+    node: NodeId,
+    path: PathBuf,
+    /// The file that holds this file system.
+    disk: NodeId,
 }
 
 impl Listing {
@@ -157,7 +166,7 @@ impl Tree {
             parent.files += files;
         }
 
-        let mut tree = Tree { root_path, names, order: Vec::new(), nodes };
+        let mut tree = Tree { root_path, names, order: Vec::new(), nodes, mounts: Vec::new() };
         tree.sort_all_children();
         tree
     }
@@ -196,7 +205,9 @@ impl Tree {
 
     pub fn name(&self, id: NodeId) -> &str {
         if id == NodeId::ROOT {
-            return self.root_path.file_name().and_then(|name| name.to_str()).unwrap_or("/");
+            // The root of a volume has no name, only a path like `/` or `C:\`.
+            let name = self.root_path.file_name().unwrap_or(self.root_path.as_os_str());
+            return name.to_str().unwrap_or("/");
         }
         let node = self.node(id);
         let start = node.name_start as usize;
@@ -254,9 +265,30 @@ impl Tree {
     }
 
     pub fn path(&self, id: NodeId) -> PathBuf {
-        let mut path = self.root_path.clone();
-        path.extend(self.lineage(id)[1..].iter().map(|id| self.name(*id)));
+        let lineage = self.lineage(id);
+        let mount = lineage.iter().enumerate().rev().find_map(|(position, node)| {
+            Some((position, self.mounts.iter().find(|mount| mount.node == *node)?))
+        });
+        let (position, base) = mount.map_or((0, &self.root_path), |(at, mount)| (at, &mount.path));
+        let mut path = base.clone();
+        path.extend(lineage[position + 1..].iter().map(|id| self.name(*id)));
         path
+    }
+
+    /// Declares that the content of a folder is found below `path`, and is held by the file `disk`.
+    pub(crate) fn mount(&mut self, node: NodeId, path: PathBuf, disk: NodeId) {
+        self.mounts.push(Mount { node, path, disk });
+    }
+
+    /// The folders that belong to another file system.
+    pub fn mounts(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.mounts.iter().map(|mount| mount.node)
+    }
+
+    /// Whether deleting the node would delete a whole file system that is shown in this tree.
+    pub fn holds_mount(&self, id: NodeId) -> bool {
+        let mut nodes = self.mounts.iter().flat_map(|mount| [mount.node, mount.disk]);
+        nodes.any(|node| node == id || self.is_ancestor(id, node))
     }
 
     /// Every remaining node in the arena, parents before their children.
@@ -274,10 +306,12 @@ impl Tree {
     }
 
     pub fn find(&self, path: &Path) -> Option<NodeId> {
-        path.strip_prefix(&self.root_path)
-            .ok()?
-            .components()
-            .try_fold(NodeId::ROOT, |id, part| self.child_named(id, part.as_os_str().to_str()?))
+        let mounts = self.mounts.iter().map(|mount| (mount.node, &mount.path));
+        let (start, path) = std::iter::once((NodeId::ROOT, &self.root_path))
+            .chain(mounts)
+            .find_map(|(node, base)| Some((node, path.strip_prefix(base).ok()?)))?;
+        path.components()
+            .try_fold(start, |id, part| self.child_named(id, part.as_os_str().to_str()?))
     }
 
     /// Drops nodes that are already covered by another node of the set, so that sizes add up and
@@ -469,6 +503,25 @@ mod tests {
         assert_eq!(tree.path(id), path);
         assert_eq!(tree.find(Path::new("/elsewhere")), None);
         assert_eq!(tree.find(Path::new("/data")), Some(NodeId::ROOT));
+    }
+
+    #[test]
+    fn mounts_have_their_own_paths() {
+        let mut tree = sample();
+        let find = |tree: &Tree, path: &str| tree.find(Path::new(path)).unwrap();
+        let raw = find(&tree, "/data/media/raw");
+        let (disk, image) = (find(&tree, "/data/small.txt"), find(&tree, "/data/media/raw/a.png"));
+        tree.mount(raw, PathBuf::from("/other"), disk);
+        assert_eq!(tree.path(raw), Path::new("/other"));
+        assert_eq!(tree.path(image), Path::new("/other/a.png"));
+        assert_eq!(tree.find(Path::new("/other/a.png")), Some(image));
+        assert_eq!(tree.path(disk), Path::new("/data/small.txt"));
+        for (path, holds) in
+            [("/data/media", true), ("/data/small.txt", true), ("/data/src", false)]
+        {
+            assert_eq!(tree.holds_mount(find(&tree, path)), holds, "{path}");
+        }
+        assert!(tree.holds_mount(raw) && !tree.holds_mount(image));
     }
 
     #[test]

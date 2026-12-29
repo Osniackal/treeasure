@@ -125,3 +125,9 @@ Tiny files that do not even fill one tile together leave their space to their la
 
 The legend can wrap differently depending on font metrics. The hover test uses the bottom edge
 of the rendered treemap to locate both bars, since fixed window coordinates can land in a gap.
+
+## Building the Mac icon
+
+The bundle script generates standard and Retina icons from one 1024 × 1024 PNG before signing.
+If `iconutil` reports “Invalid Iconset” in a sandbox even with all ten images present, run the
+script from a normal macOS terminal. The same icon set compiled successfully there.

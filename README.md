@@ -32,8 +32,15 @@ The executable is `target/release/treeasure`. To scan a folder right away, pass 
 target/release/treeasure ~/Downloads
 ```
 
-To build a Mac app you can open from Finder, run `scripts/bundle-macos.sh`. The script creates
-`target/Treeasure.app`.
+To build and open the Mac app, run
+
+```sh
+scripts/bundle-macos.sh
+open target/Treeasure.app
+```
+
+You can also double-click `target/Treeasure.app` in Finder or drag it to Applications.
+The script signs the app for local use on your Mac.
 
 ## Controls
 

@@ -42,3 +42,7 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 echo "Built $app"
+
+if [ -t 0 ]; then
+    sh scripts/offer-install.sh "$app" /Applications
+fi

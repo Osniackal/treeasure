@@ -32,15 +32,16 @@ The executable is `target/release/treeasure`. To scan a folder right away, pass 
 target/release/treeasure ~/Downloads
 ```
 
-To build and open the Mac app, run
+To build the Mac app, run
 
 ```sh
 scripts/bundle-macos.sh
-open target/Treeasure.app
 ```
 
-You can also double-click `target/Treeasure.app` in Finder or drag it to Applications.
-The script signs the app for local use on your Mac.
+The script signs Treeasure for local use and asks whether to move it to `/Applications`.
+Type `y` to install it, or press Return to keep it in `target/Treeasure.app`. Double-click the
+app in Finder to open it. If Treeasure is already installed or the build runs without a
+terminal, the script leaves the new build in `target/` without prompting.
 
 ## Controls
 

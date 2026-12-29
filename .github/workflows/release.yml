@@ -8,10 +8,7 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      matrix:
-        os: [windows-2025, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,13 +18,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = 93d438fd949b0b86c16810a99ed1cf973f593c8f
       - run: rustup update stable --no-self-update
       - run: cargo test --locked -p treeasure-core
-      - if: runner.os == 'Windows'
-        run: |
-          cargo build --release --locked
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item target/release/treeasure.exe Treeasure-Windows-x64.exe
-      - if: runner.os == 'macOS'
-        run: |
+      - run: |
           test "$(uname -m)" = arm64
           scripts/bundle-macos.sh
           ditto -c -k --keepParent target/Treeasure.app Treeasure-macOS-arm64.zip
@@ -43,13 +34,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          name: macOS
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows
+          run-id: 52529223277
+          github-token: ${{ github.token }}
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
           sha256sum Treeasure-Windows-x64.exe Treeasure-macOS-arm64.zip > SHA256SUMS.txt
           gh release create v0.1.0 --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Treeasure v0.1.0" \

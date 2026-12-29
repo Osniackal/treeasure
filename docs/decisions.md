@@ -131,3 +131,57 @@ of the rendered treemap to locate both bars, since fixed window coordinates can 
 The bundle script generates standard and Retina icons from one 1024 × 1024 PNG before signing.
 If `iconutil` reports “Invalid Iconset” in a sandbox even with all ten images present, run the
 script from a normal macOS terminal. The same icon set compiled successfully there.
+
+## 2026-12-29: Windows
+
+- `fs::canonicalize` returns verbatim paths (`\\?\C:\...`) on Windows. Trap: they are not below
+  `C:\Users\me` as far as `Path` is concerned, so no folder of the user was protected from deletion.
+  Trees hold ordinary paths, and protected paths are compared without regard to case or spelling.
+- The file system still gets verbatim paths, see `paths.rs`. Ordinary ones lose trailing dots and spaces,
+  so deleting `name.` would delete `name` next to it.
+- Protected folders apply to every drive, as Windows can be installed on any of them.
+- Junctions and links to folders are deleted with `remove_dir`, and read-only folders have to be made
+  writable first.
+- Scanning uses `GetFileInformationByHandleEx`, which is as fast as the standard library, but also tells
+  the allocated size and the id of files. The standard library remains for file systems without ids.
+- Network drives are not offered on the start screen, because asking an offline one for its size blocks
+  for seconds. Their folders can still be chosen.
+- `build.rs` makes the icon from the same PNG as that of the Mac app. GPUI looks for resource number 1.
+- `secondary-` in key bindings panics in `KeyBinding::new`, hence the macro in `platform.rs`.
+
+## 2026-12-29: Cache on Windows based on the USN journal
+
+NTFS keeps a journal of changes too. Reading it normally takes an administrator, but
+`FSCTL_READ_UNPRIVILEGED_USN_JOURNAL` does not, and any file or folder can stand in for the volume. It
+leaves out names, so we look up the paths of changed folders by their ids. Differences to FSEvents:
+
+- Entries appear immediately, so there is no need for a marker or for reading earlier ones.
+- Positions are bytes, and reading has to start at one that the journal returned.
+- Moving another folder to the place of the scanned one does not change anything inside of it. The cache
+  is not used if the scanned folder or one around it was created or renamed.
+
+## 2026-12-29: Files of WSL in place of the virtual disk
+
+- `find` runs inside of the system, as root and with `-xdev`. The share `\\wsl.localhost` takes a round
+  trip per operation, and does not tell the size on disk. Deletion runs inside as well, for speed, and
+  because `rm --one-file-system` cannot get to the drives of Windows, which are mounted in `/mnt`.
+- One `find` takes 44 s for 1.7 million files if Linux has not read them recently, which is the usual
+  case, as WSL gives memory back to Windows. Others that run ahead bring that down, see `wsl.rs`.
+- Scripts go through standard input, so that names never pass through the quoting of a command line.
+- Trees have mounts: folders whose content has paths elsewhere. The virtual disk stays as a file with the
+  size that is left, so that the total is right. While its files are shown, neither the disk nor any
+  folder around it can be deleted.
+- Trap: the share moves characters that Windows forbids to U+F000 and up, so `a\b` is not `b` in `a`. Names
+  that really contain those characters are displayed with a replacement, and cannot be deleted.
+- Trap: a folder can be mounted a second time on the same file system, which `-xdev` does not leave out.
+  Folders with an inode that was seen before are not entered.
+
+### Deletion and naming safeguards
+
+- If a sibling already has the proposed WSL folder name, keep the disk as a single file. Mounting
+  by name could otherwise redirect actions on that sibling to Linux.
+- Refuse deletion when a path contains U+FFFD. A lossy conversion and a literal replacement
+  character can have the same spelling. This also protects children of ambiguous directories.
+- Check the physical parent before deleting in WSL to catch a folder replaced by a symlink since
+  the scan. The check and removal are separate operations, so concurrent changes remain a risk.
+- Windows tests exercise script quoting without running deletion inside a real distribution.

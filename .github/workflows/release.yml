@@ -1,7 +1,7 @@
 name: Release
 on:
   push:
-    tags: ['v*']
+    branches: ['release/v0.1.0']
 
 permissions:
   contents: read
@@ -15,7 +15,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/v0.1.0
           persist-credentials: false
+      - shell: bash
+        run: test "$(git rev-parse HEAD)" = 93d438fd949b0b86c16810a99ed1cf973f593c8f
       - run: rustup update stable --no-self-update
       - run: cargo test --locked -p treeasure-core
       - if: runner.os == 'Windows'
@@ -48,7 +51,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum Treeasure-Windows-x64.exe Treeasure-macOS-arm64.zip > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Treeasure $GITHUB_REF_NAME" \
-            --notes "Download the EXE for Windows x64 or unzip the app for Apple silicon Macs. The Windows executable is unsigned. The macOS app is ad hoc signed and has not been notarized." \
+          gh release create v0.1.0 --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Treeasure v0.1.0" \
+            --notes "Explore disk usage with an interactive treemap, find large files and caches, and review selections before deletion. Includes optional scanning inside WSL on Windows.
+
+          **Windows x64** — Download and run the EXE. It is unsigned.
+
+          **macOS (Apple silicon)** — Unzip the archive and move Treeasure.app to Applications. The app is ad hoc signed and has not been notarized.
+
+          SHA256SUMS.txt contains checksums for both downloads." \
             Treeasure-Windows-x64.exe Treeasure-macOS-arm64.zip SHA256SUMS.txt

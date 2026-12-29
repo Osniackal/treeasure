@@ -1,4 +1,4 @@
-# Treeasure ![AI slop | artisanal](https://img.shields.io/badge/AI%20slop-artisanal-7653c6)
+# Treeasure ![AI slop | 100%](https://img.shields.io/badge/AI%20slop-100%25-7653c6)
 
 Treeasure is a **macOS-only app for finding large files and freeing up disk space**.
 

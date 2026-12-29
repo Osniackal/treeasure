@@ -1,5 +1,6 @@
 [package]
 name = "freegui-core"
+license = "MIT"
 version = "0.1.0"
 edition = "2024"
 description = "Disk scanning, treemap layout and deletion, independent of any UI"

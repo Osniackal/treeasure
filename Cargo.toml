@@ -3,6 +3,7 @@ members = ["crates/freegui-core"]
 
 [package]
 name = "freegui"
+license = "MIT"
 version = "0.1.0"
 edition = "2024"
 description = "Find out what is filling your disk, and clean it up"

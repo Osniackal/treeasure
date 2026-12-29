@@ -46,3 +46,7 @@ cargo fmt --all
 
 See [docs/overview.md](docs/overview.md) for the scope, [docs/decisions.md](docs/decisions.md) for
 the reasoning, and [docs/benchmarks.md](docs/benchmarks.md) for measurements.
+
+## License
+
+freegui is available under the [MIT License](LICENSE).

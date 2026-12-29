@@ -20,13 +20,22 @@ fn generate(root: &Path) {
     }
 }
 
+#[cfg(unix)]
+fn allocated(metadata: &std::fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::blocks(metadata) * 512
+}
+
+#[cfg(not(unix))]
+fn allocated(metadata: &std::fs::Metadata) -> u64 {
+    metadata.len()
+}
+
 /// The obvious implementation, as a baseline.
 fn naive(path: &Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
     let mut size = 0;
     for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
         let Ok(metadata) = entry.metadata() else { continue };
-        size += if metadata.is_dir() { naive(&entry.path()) } else { metadata.blocks() * 512 };
+        size += if metadata.is_dir() { naive(&entry.path()) } else { allocated(&metadata) };
     }
     size
 }
@@ -42,21 +51,21 @@ fn bench(criterion: &mut Criterion) {
     group.sample_size(10);
     group.bench_function("naive", |bencher| bencher.iter(|| naive(&root)));
     let backends = [
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         Backend::Bulk,
         Backend::Portable,
     ];
     for backend in backends {
         for threads in [1, 2, 4, 6, 8, 16] {
-            let options = ScanOptions { backend, threads, cache: None };
+            let options = ScanOptions { backend, threads, ..ScanOptions::default() };
             group.bench_function(BenchmarkId::new(format!("{backend:?}"), threads), |bencher| {
                 bencher.iter(|| scan(&root, &options, &Arc::default()).unwrap());
             });
         }
     }
 
-    // Only macOS has the journal that this needs.
-    if cfg!(target_os = "macos") {
+    // Only these have the journal that this needs.
+    if cfg!(any(target_os = "macos", windows)) {
         let folder = tempfile::tempdir().unwrap();
         let cache = Cache { folder: folder.path().into(), reuse: true, worthwhile: Duration::ZERO };
         let options = ScanOptions { cache: Some(cache), ..ScanOptions::default() };

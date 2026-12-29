@@ -1,4 +1,5 @@
-//! The journal of changed folders that macOS keeps for every volume, known as FSEvents.
+//! The journal of changes that the system keeps for every volume: FSEvents on macOS, and the change
+//! journal of NTFS on Windows, also known as USN journal.
 //!
 //! It survives restarts, and covers changes made while Treeasure was not running.
 
@@ -10,13 +11,13 @@ use serde::{Deserialize, Serialize};
 use crate::progress::Cancel;
 
 /// Reading the journal takes about this long per event of the whole system, see
-/// `docs/benchmarks.md`.
-const TIME_PER_EVENT: Duration = Duration::from_micros(1);
+/// `docs/benchmarks.md`. On Windows, positions count bytes instead, about 100 per event.
+const TIME_PER_EVENT: Duration = Duration::from_nanos(if cfg!(windows) { 10 } else { 1000 });
 
 /// How far before a position to start reading. The journal merges changes to a folder that follow each
 /// other closely, and counts them as the first one. A change after the position can therefore be
-/// recorded before it.
-const OVERLAP: u64 = 10_000;
+/// recorded before it. The one of Windows has neither this problem nor entries at any position.
+const OVERLAP: u64 = if cfg!(windows) { 0 } else { 10_000 };
 
 /// A point in the history of a file system.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,9 +28,10 @@ pub struct Position {
 }
 
 impl Position {
-    /// The present, or `None` if any of the devices has no journal.
-    pub fn now(devices: &[u64]) -> Option<Self> {
-        platform::now(devices).map(|(journal, event)| Self { journal, event })
+    /// The present, or `None` if any of the devices, which are those of a scan of `root`, has no
+    /// journal.
+    pub fn now(root: &Path, devices: &[u64]) -> Option<Self> {
+        platform::now(root, devices).map(|(journal, event)| Self { journal, event })
     }
 
     /// Estimates how long it takes to replay what happened from here until `now`. Returns `None` if
@@ -58,7 +60,7 @@ impl Change {
 /// Lists changes below `root`. Returns `None` if the history is incomplete or takes longer than
 /// `budget` to read.
 ///
-/// The journal lags behind the file system by some milliseconds. To not miss what happened just now,
+/// The journal of macOS lags behind the file system by some milliseconds. To not miss what happened just now,
 /// this writes a file below `scratch` and waits until the journal mentions it.
 pub fn changes_since(
     root: &Path,
@@ -99,7 +101,7 @@ mod platform {
     /// How often to check whether the scan was cancelled.
     const CANCEL_INTERVAL: Duration = Duration::from_millis(50);
 
-    pub fn now(devices: &[u64]) -> Option<(String, u64)> {
+    pub fn now(_root: &Path, devices: &[u64]) -> Option<(String, u64)> {
         // Updates of macOS replace the system volume as a whole.
         let mut journal = os_build()?;
         for device in devices {
@@ -296,7 +298,11 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+#[path = "journal_windows.rs"]
+mod platform;
+
+#[cfg(not(any(target_os = "macos", windows)))]
 mod platform {
     use std::path::Path;
     use std::time::Duration;
@@ -304,7 +310,7 @@ mod platform {
     use super::Change;
     use crate::progress::Cancel;
 
-    pub fn now(_devices: &[u64]) -> Option<(String, u64)> {
+    pub fn now(_root: &Path, _devices: &[u64]) -> Option<(String, u64)> {
         None
     }
 

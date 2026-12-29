@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measurements use a warm file system cache on macOS.
+Measurements use a warm file system cache on macOS, except where Windows is mentioned.
 
 ## Scanning
 
@@ -23,6 +23,32 @@ when additional ones should pay off.
 
 Reading permissions, to recognise programs, was added later. It changed the default backend's time for
 `/System/Library` from 1.30 s to 1.33 s, which is within the noise.
+
+### Windows
+
+The generated folder of 40,000 files on NTFS. These times cannot be compared with those above, which are
+from another machine.
+
+| Strategy | Threads | Time |
+| --- | ---: | ---: |
+| Naive recursion with `std::fs` | 1 | 71.2 ms |
+| Standard library backend | 1 | 93.1 ms |
+| Standard library backend | 2 | 58.6 ms |
+| Standard library backend | 4 | 34.2 ms |
+| Standard library backend | 6 | 24.3 ms |
+| Standard library backend | 8 | 19.9 ms |
+| Standard library backend | 16 | 28.0 ms |
+| `GetFileInformationByHandleEx` backend | 1 | 75.0 ms |
+| `GetFileInformationByHandleEx` backend | 2 | 42.2 ms |
+| `GetFileInformationByHandleEx` backend | 4 | 24.9 ms |
+| `GetFileInformationByHandleEx` backend | 6 | 22.5 ms |
+| `GetFileInformationByHandleEx` backend | 8 | 21.3 ms |
+| `GetFileInformationByHandleEx` backend | 16 | 25.6 ms |
+| With the cache | – | 5.1 ms |
+
+A second run with Criterion's quick mode on the same generated fixture measured 29.1 ms for
+the bulk backend and 35.1 ms for the standard library at eight threads. Reusing the cache took
+5.6 ms. Quick runs have few samples, so use the full benchmark for comparisons.
 
 ### Scanning again
 

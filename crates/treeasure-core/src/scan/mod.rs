@@ -5,6 +5,9 @@
 
 #[cfg(target_os = "macos")]
 mod bulk;
+#[cfg(windows)]
+#[path = "bulk_windows.rs"]
+mod bulk;
 mod cache;
 mod journal;
 mod portable;
@@ -21,16 +24,19 @@ use std::time::{Duration, Instant};
 
 pub use cache::Snapshot;
 
+use crate::paths;
 use crate::progress::{ScanProgress, Weight};
-use crate::tree::{Entry, EntryType, Listing, Tree};
+use crate::tree::{Entry, EntryType, Listing, NodeId, Tree};
+use crate::wsl::{self, Distro};
 
 /// How folders are read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
-    /// `getattrlistbulk`: names and metadata of many entries per system call.
-    #[cfg(target_os = "macos")]
+    /// `getattrlistbulk` or its counterpart on Windows: names and metadata of many entries per system
+    /// call.
+    #[cfg(any(target_os = "macos", windows))]
     Bulk,
-    /// The standard library: one additional system call per entry.
+    /// The standard library: on Unix, one additional system call per entry.
     Portable,
 }
 
@@ -39,6 +45,8 @@ pub struct ScanOptions {
     pub backend: Backend,
     pub threads: usize,
     pub cache: Option<Cache>,
+    /// Whether to show the files inside of WSL instead of only its virtual disks.
+    pub wsl_files: bool,
 }
 
 /// Where results are kept to speed up later scans of the same folder.
@@ -53,23 +61,22 @@ pub struct Cache {
 
 impl Cache {
     pub fn of_user(home: &Path) -> Self {
-        Self {
-            folder: home.join("Library/Caches/Treeasure"),
-            reuse: true,
-            worthwhile: Duration::from_secs(1),
-        }
+        let folder =
+            if cfg!(windows) { "AppData/Local/Treeasure" } else { "Library/Caches/Treeasure" };
+        Self { folder: home.join(folder), reuse: true, worthwhile: Duration::from_secs(1) }
     }
 }
 
 impl Default for ScanOptions {
     fn default() -> Self {
         Self {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             backend: Backend::Bulk,
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", windows)))]
             backend: Backend::Portable,
             threads: std::thread::available_parallelism().map_or(4, |threads| threads.get()),
             cache: None,
+            wsl_files: true,
         }
     }
 }
@@ -140,16 +147,16 @@ struct Scanner {
 
 /// Measures everything below `root`, without following symlinks or entering other volumes.
 ///
-/// Sizes are the space allocated on disk, and files with several hard links count once. Returns
-/// `Ok(None)` if the scan was cancelled through `progress`.
+/// Sizes are the space allocated on disk, and files with several hard links count once. On Windows,
+/// both are approximations, see `docs/overview.md`. Returns `Ok(None)` if the scan was cancelled through `progress`.
 pub fn scan(
     root: &Path,
     options: &ScanOptions,
     progress: &Arc<ScanProgress>,
 ) -> io::Result<Option<Scan>> {
-    let root = root.canonicalize()?;
+    let root = paths::canonicalize(root)?;
     // Report an unreadable root as an error instead of as an empty result.
-    std::fs::read_dir(&root)?;
+    std::fs::read_dir(paths::verbatim(&root))?;
 
     let threads = options.threads.max(1);
     let pool = rayon::ThreadPoolBuilder::new()
@@ -161,7 +168,7 @@ pub fn scan(
 
     let (devices, skip) = volume_scope(&root)?;
     // Taken before reading anything, so that the next scan sees all changes made during this one.
-    let position = options.cache.as_ref().and_then(|_| journal::Position::now(&devices));
+    let position = options.cache.as_ref().and_then(|_| journal::Position::now(&root, &devices));
     let base = match (&options.cache, &position) {
         (Some(cache), Some(position)) if cache.reuse => {
             pool.install(|| update::prepare(&cache.folder, &root, position, &progress.cancel))
@@ -186,8 +193,23 @@ pub fn scan(
         workers: (0..threads).map(|_| Mutex::default()).collect(),
         progress: progress.clone(),
     };
+    let distros = if options.wsl_files { wsl::distros() } else { Vec::new() };
+    let distros: Vec<_> =
+        distros.into_iter().filter(|distro| distro.disk.starts_with(&root)).collect();
+    let (whole, distro_weight) = Weight::WHOLE.split(distros.len());
+    let distros: Vec<_> = distros
+        .into_iter()
+        .map(|distro| {
+            let progress = progress.clone();
+            std::thread::spawn(move || {
+                let listings = wsl::scan(&distro, &progress, distro_weight);
+                (distro, listings)
+            })
+        })
+        .collect();
+
     let started = Instant::now();
-    let (rest, weight) = Weight::WHOLE.divide(folders.len());
+    let (rest, weight) = whole.divide(folders.len());
     progress.add_folder(0, 0, rest);
     pool.scope(|scope| {
         for folder in folders {
@@ -195,10 +217,12 @@ pub fn scan(
             scope.spawn(move |scope| scanner.visit(scope, folder, weight));
         }
     });
+    let full_scan = full_scan.unwrap_or_else(|| started.elapsed());
+    let distros: Vec<_> =
+        distros.into_iter().map(|thread| thread.join().expect("no WSL scan panicked")).collect();
     if progress.cancel.is_cancelled() {
         return Ok(None);
     }
-    let full_scan = full_scan.unwrap_or_else(|| started.elapsed());
 
     let mut read = Vec::new();
     for worker in scanner.workers {
@@ -217,7 +241,18 @@ pub fn scan(
             _ => None,
         };
         count_hard_links_once(&mut listings);
-        (snapshot, Tree::build(root, listings))
+        // Not part of the snapshot, as the journal does not cover them.
+        let shown: Vec<_> = distros
+            .into_iter()
+            .filter_map(|(distro, content)| {
+                show_in_place(&mut listings, &root, &distro, content?).then_some(distro)
+            })
+            .collect();
+        let mut tree = Tree::build(root, listings);
+        for distro in shown {
+            mount(&mut tree, &distro);
+        }
+        (snapshot, tree)
     });
     Ok(Some(Scan { tree, unreadable, snapshot, from_cache }))
 }
@@ -298,7 +333,7 @@ impl Scanner {
 
     fn read(&self, path: &Path, buffer: &mut Vec<u64>) -> io::Result<RawListing> {
         match self.backend {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Backend::Bulk => bulk::read(path, &self.devices, buffer),
             Backend::Portable => {
                 let _ = buffer;
@@ -344,6 +379,84 @@ fn count_hard_links_once(listings: &mut [Listing]) {
                 entry.size = 0;
             }
         }
+    }
+}
+
+fn folder_name(distro: &Distro) -> String {
+    format!("{} (WSL)", distro.name)
+}
+
+/// Adds the content of a WSL system next to its virtual disk, and reduces the size of the disk to
+/// what is not used by files. Returns whether the disk is part of the scan.
+fn show_in_place(
+    listings: &mut Vec<Listing>,
+    root: &Path,
+    distro: &Distro,
+    mut content: Vec<Listing>,
+) -> bool {
+    let entry_named = |listing: &Listing, name: &std::ffi::OsStr| {
+        listing
+            .entries
+            .iter()
+            .position(|entry| listing.name(entry).map(AsRef::as_ref) == Some(name))
+    };
+    let (Some(folder), Some(file)) = (distro.disk.parent(), distro.disk.file_name()) else {
+        return false;
+    };
+    let Ok(folder) = folder.strip_prefix(root) else {
+        return false;
+    };
+    let folder = folder.iter().try_fold(0, |id, name| {
+        let listing = &listings[id as usize];
+        listing.entries[entry_named(listing, name)?].listing
+    });
+    let Some(folder) = folder.map(|id| id as usize) else {
+        return false;
+    };
+    let Some(disk) = entry_named(&listings[folder], file) else {
+        return false;
+    };
+
+    // A real sibling with the synthetic name would make mount() resolve the wrong node.
+    if entry_named(&listings[folder], folder_name(distro).as_ref()).is_some() {
+        return false;
+    }
+    count_hard_links_once(&mut content);
+    let used: u64 =
+        content.iter().flat_map(|listing| &listing.entries).map(|entry| entry.size).sum();
+    let first_id = listings.len() as u32;
+    let listing = &mut listings[folder];
+    let start = listing.names.len() as u32;
+    listing.names.push_str(&folder_name(distro));
+    let disk = &mut listing.entries[disk];
+    disk.size = disk.size.saturating_sub(used);
+    let entry = Entry {
+        name: start..listing.names.len() as u32,
+        size: 0,
+        modified: disk.modified,
+        entry_type: EntryType::Dir,
+        executable: false,
+        inode: None,
+        hard_linked: false,
+        listing: Some(first_id),
+    };
+    listing.entries.push(entry);
+    for listing in &mut content {
+        listing.id += first_id;
+        for child in listing.entries.iter_mut().filter_map(|entry| entry.listing.as_mut()) {
+            *child += first_id;
+        }
+    }
+    listings.extend(content);
+    true
+}
+
+/// Gives the files of a WSL system the paths by which Windows knows them.
+fn mount(tree: &mut Tree, distro: &Distro) {
+    let folder = distro.disk.with_file_name(folder_name(distro));
+    if let (Some(folder), Some(disk)) = (tree.find(&folder), tree.find(&distro.disk)) {
+        debug_assert_ne!(folder, NodeId::ROOT);
+        tree.mount(folder, distro.root(), disk);
     }
 }
 

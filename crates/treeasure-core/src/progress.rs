@@ -21,7 +21,7 @@ impl Cancel {
 /// How many folders a scan will meet is unknown up front, so work is measured by splitting: the
 /// root holds the whole [`Weight::WHOLE`], and every folder divides its share between itself and
 /// its subfolders. Integer arithmetic makes the shares add up to exactly 100%.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Weight(u64);
 
 impl Weight {
@@ -32,6 +32,13 @@ impl Weight {
         let children = children as u64;
         let per_child = self.0 / (children + 1);
         (Weight(self.0 - per_child * children), Weight(per_child))
+    }
+
+    /// Takes a part away, or what is left if that is less, and returns it.
+    pub fn take(&mut self, part: Weight) -> Weight {
+        let taken = part.0.min(self.0);
+        self.0 -= taken;
+        Weight(taken)
     }
 
     /// Divides everything among `parts`. Returns `(remainder, share per part)`.

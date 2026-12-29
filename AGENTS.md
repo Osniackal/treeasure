@@ -10,7 +10,7 @@
 ## Verification and documentation
 
 - After changing the UI, run `TREEASURE_SCREENSHOTS=<folder> cargo test --test ui` and look at the
-  images.
+  images. On Windows this test is skipped, so start the app and look at it instead.
 - After changing the scanner, layout or treemap drawing, run the benchmarks and update
   `docs/benchmarks.md`.
 - Keep benchmark reports anonymous. Omit machine identifiers, personal paths, home folder
@@ -19,3 +19,5 @@
   sizes mean.
 - When you make a non-obvious decision or hit a trap, record it in `docs/` in the same change.
 - At the end of every task, run `scripts/bundle-macos.sh` so that `target/Treeasure.app` is up to date.
+  On Windows, run `cargo build --release` for `target/release/treeasure.exe` instead.
+- Code behind `cfg` for the other platform is not compiled here. Say so if you changed any.
